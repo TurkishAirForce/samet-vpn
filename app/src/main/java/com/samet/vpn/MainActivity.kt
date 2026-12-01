@@ -81,6 +81,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -147,8 +154,9 @@ fun AppRoot() {
     val c1 by animateColorAsState(a, tween(1200), label = "bg1")
     val c2 by animateColorAsState(b, tween(1200), label = "bg2")
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
-        AuroraBackground(c1, c2)
+    val touch = remember { TouchState() }
+    Box(Modifier.fillMaxSize().background(Bg).watchTouches(touch)) {
+        AuroraBackground(c1, c2, touch)
         Crossfade(splash, animationSpec = tween(600), label = "splash") { s ->
             if (s) Splash { splash = false } else MainShell()
         }
@@ -233,22 +241,93 @@ fun NavBar(selected: Int, onSelect: (Int) -> Unit) {
 
 private class Star(val x: Float, val y: Float, val r: Float, val phase: Float, val speed: Float)
 
+/** Where the finger is on screen; filled by the root, read by the background. */
+class TouchState {
+    var pos by mutableStateOf<Offset?>(null)
+    var drag = Offset.Zero
+    val ripples = androidx.compose.runtime.mutableStateListOf<Pair<Offset, Long>>()
+}
+
+/** Watches every touch without taking it away from buttons and lists. */
+fun Modifier.watchTouches(t: TouchState) = this.pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            val ch = e.changes.firstOrNull() ?: continue
+            if (ch.changedToDown()) {
+                t.ripples.add(ch.position to System.nanoTime())
+                if (t.ripples.size > 6) t.ripples.removeAt(0)
+            }
+            if (ch.pressed) { t.drag += ch.position - ch.previousPosition; t.pos = ch.position } else t.pos = null
+        }
+    }
+}
+
 @Composable
-fun AuroraBackground(c1: Color, c2: Color) {
+fun AuroraBackground(c1: Color, c2: Color, touch: TouchState) {
     val inf = rememberInfiniteTransition(label = "aurora")
     val t by inf.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(20000, easing = LinearEasing)), label = "t")
-    val stars = remember { List(80) { Star(Random.nextFloat(), Random.nextFloat(), Random.nextFloat() * 1.5f + 0.5f, Random.nextFloat() * 6.28f, Random.nextFloat()) } }
+    val stars = remember { List(110) { Star(Random.nextFloat(), Random.nextFloat(), Random.nextFloat() * 1.7f + 0.4f, Random.nextFloat() * 6.28f, Random.nextFloat()) } }
+
+    // Parallax that follows the finger and glides back when released.
+    var par by remember { mutableStateOf(Offset.Zero) }
+    var glow by remember { mutableStateOf(Offset.Zero) }
+    var glowA by remember { mutableFloatStateOf(0f) }
+    var now by remember { mutableLongStateOf(System.nanoTime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameNanos { n ->
+                now = n
+                val target = touch.drag
+                par += (target - par) * 0.10f
+                touch.drag = touch.drag * (if (touch.pos != null) 0.985f else 0.90f)
+                touch.pos?.let { glow += (it - glow) * 0.25f }
+                glowA += ((if (touch.pos != null) 1f else 0f) - glowA) * 0.08f
+            }
+        }
+    }
+
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width; val h = size.height
-        fun blob(cx: Float, cy: Float, r: Float, c: Color, a: Float) =
-            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = a), Color.Transparent), Offset(cx, cy), r), r, Offset(cx, cy))
-        blob(w * (0.25f + 0.25f * sin(t)), h * (0.18f + 0.08f * cos(2 * t)), w * 0.95f, c1, 0.26f)
-        blob(w * (0.8f + 0.18f * cos(t)), h * (0.42f + 0.1f * sin(t)), w * 0.85f, c2, 0.20f)
-        blob(w * (0.5f + 0.3f * sin(2 * t + 1f)), h * (0.92f + 0.05f * cos(t)), w * 0.9f, Violet, 0.16f)
+        val maxShift = 70.dp.toPx()
+        val p = Offset(par.x.coerceIn(-maxShift, maxShift), par.y.coerceIn(-maxShift, maxShift))
+        fun blob(cx: Float, cy: Float, r: Float, c: Color, a: Float, depth: Float) {
+            val o = Offset(cx + p.x * depth, cy + p.y * depth)
+            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = a), Color.Transparent), o, r), r, o)
+        }
+        blob(w * (0.25f + 0.25f * sin(t)), h * (0.18f + 0.08f * cos(2 * t)), w * 0.95f, c1, 0.26f, 0.35f)
+        blob(w * (0.8f + 0.18f * cos(t)), h * (0.42f + 0.1f * sin(t)), w * 0.85f, c2, 0.20f, 0.55f)
+        blob(w * (0.5f + 0.3f * sin(2 * t + 1f)), h * (0.92f + 0.05f * cos(t)), w * 0.9f, Violet, 0.16f, 0.25f)
+
+        // Light under the finger
+        if (glowA > 0.01f) {
+            drawCircle(Brush.radialGradient(listOf(c1.copy(alpha = 0.28f * glowA), c2.copy(alpha = 0.08f * glowA), Color.Transparent), glow, 170.dp.toPx()),
+                170.dp.toPx(), glow)
+        }
+
+        // Stars: nearer ones (bigger) move more; they drift away from the finger.
+        val push = 90.dp.toPx()
         stars.forEach { s ->
-            val y = ((s.y + (t / 6.2832f) * 0.06f * (0.4f + s.speed)) % 1f) * h
+            val depth = 0.3f + s.r / 2.1f
+            var x = s.x * w + p.x * depth * 1.4f
+            var y = ((s.y + (t / 6.2832f) * 0.06f * (0.4f + s.speed)) % 1f) * h + p.y * depth * 1.4f
+            if (glowA > 0.01f) {
+                val dx = x - glow.x; val dy = y - glow.y
+                val d = kotlin.math.sqrt(dx * dx + dy * dy)
+                if (d < push && d > 0.1f) { val k = (1f - d / push) * 28.dp.toPx() * glowA; x += dx / d * k; y += dy / d * k }
+            }
             val a = 0.15f + 0.55f * (0.5f + 0.5f * sin(t * 7f + s.phase))
-            drawCircle(Color.White.copy(alpha = a), s.r, Offset(s.x * w, y))
+            val near = if (glowA > 0.01f) (1f - (kotlin.math.hypot(x - glow.x, y - glow.y) / (push * 1.6f))).coerceIn(0f, 1f) * glowA else 0f
+            drawCircle(lerp(Color.White, c1, near).copy(alpha = (a + near * 0.4f).coerceAtMost(1f)), s.r * (1f + near * 1.4f), Offset(x, y))
+        }
+
+        // Touch ripples
+        touch.ripples.forEach { (o, start) ->
+            val k = ((now - start) / 900_000_000f).coerceIn(0f, 1f)
+            if (k < 1f) {
+                drawCircle(c1.copy(alpha = (1f - k) * 0.45f), 12.dp.toPx() + k * 120.dp.toPx(), o, style = androidx.compose.ui.graphics.drawscope.Stroke((1f - k) * 3.dp.toPx()))
+                drawCircle(c2.copy(alpha = (1f - k) * 0.25f), 6.dp.toPx() + k * 70.dp.toPx(), o, style = androidx.compose.ui.graphics.drawscope.Stroke((1f - k) * 2.dp.toPx()))
+            }
         }
     }
 }

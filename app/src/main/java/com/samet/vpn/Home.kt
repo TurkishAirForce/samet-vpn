@@ -295,38 +295,54 @@ fun SpeedPanel() {
 fun Gauge(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, value: Long, total: Long, c1: Color, c2: Color, modifier: Modifier) {
     // Log scale up to ~100 MB/s so both slow and fast lines move the needle.
     val target = if (value <= 0) 0f else (kotlin.math.ln(1f + value / 1024f) / kotlin.math.ln(1f + 102400f)).coerceIn(0f, 1f)
-    val f by animateFloatAsState(target, spring(dampingRatio = 0.55f, stiffness = 45f), label = "g")
-    val shown by animateFloatAsState(value.toFloat(), tween(800, easing = FastOutSlowInEasing), label = "v")
+    // Very soft spring: the arc glides instead of jumping between the once-a-second readings.
+    val f by animateFloatAsState(target, spring(dampingRatio = 0.9f, stiffness = 18f), label = "g")
+    val shown by animateFloatAsState(value.toFloat(), tween(1000, easing = FastOutSlowInEasing), label = "v")
     val inf = rememberInfiniteTransition(label = "gi")
-    val glow by inf.animateFloat(0.5f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "gl")
+    val flow by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "fl")
+    val breathe by inf.animateFloat(0.55f, 1f, infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "br")
+    val appear by animateFloatAsState(if (f > 0.015f) 1f else 0f, tween(500), label = "ap")
     val (num, unit) = speedParts(shown.toLong())
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth().height(104.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
-                val sw = 9.dp.toPx()
-                val d = minOf(size.width, size.height * 2f) - sw * 2
-                val tl = Offset((size.width - d) / 2f, sw)
-                val arcSize = Size(d, d)
-                val cx = size.width / 2f; val cy = sw + d / 2f; val rr = d / 2f
-                drawArc(Color.White.copy(alpha = 0.07f), 180f, 180f, false, tl, arcSize, style = Stroke(sw, cap = StrokeCap.Round))
-                // ticks
-                for (i in 0..10) {
-                    val a = Math.toRadians(180.0 + i * 18.0).toFloat()
-                    val r1 = rr - sw * 1.3f; val r2 = r1 - (if (i % 5 == 0) 7.dp.toPx() else 4.dp.toPx())
-                    drawLine(Color.White.copy(alpha = if (i / 10f <= f) 0.5f else 0.15f),
-                        Offset(cx + r1 * cos(a), cy + r1 * sin(a)), Offset(cx + r2 * cos(a), cy + r2 * sin(a)), 1.5f.dp.toPx(), cap = StrokeCap.Round)
+                val sw = 7.dp.toPx()
+                val d = minOf(size.width, size.height * 1.18f) - sw * 2.4f
+                val cx = size.width / 2f; val cy = sw * 1.2f + d / 2f; val rr = d / 2f
+                val tl = Offset(cx - rr, cy - rr); val arcSize = Size(d, d)
+                val start = 150f; val sweep = 240f
+                // track
+                drawArc(Color.White.copy(alpha = 0.06f), start, sweep, false, tl, arcSize, style = Stroke(sw, cap = StrokeCap.Round))
+                // dotted scale inside the arc, lighting up as the value passes it
+                for (i in 0..24) {
+                    val frac = i / 24f
+                    val a = Math.toRadians((start + sweep * frac).toDouble()).toFloat()
+                    val r1 = rr - sw * 1.9f
+                    val lit = frac <= f
+                    drawCircle(
+                        if (lit) androidx.compose.ui.graphics.lerp(c2, c1, frac).copy(alpha = 0.9f) else Color.White.copy(alpha = 0.12f),
+                        (if (i % 6 == 0) 1.9f else 1.1f).dp.toPx(), Offset(cx + r1 * cos(a), cy + r1 * sin(a)),
+                    )
                 }
-                if (f > 0.002f) {
-                    drawArc(Brush.horizontalGradient(listOf(c2, c1), startX = tl.x, endX = tl.x + d), 180f, 180f * f, false, tl, arcSize,
-                        style = Stroke(sw, cap = StrokeCap.Round))
-                    val a = Math.toRadians(180.0 + 180.0 * f).toFloat()
+                if (appear > 0f) {
+                    val grad = Brush.sweepGradient(listOf(c2, c1, c1, c2), center = Offset(cx, cy))
+                    rotate(start, Offset(cx, cy)) {
+                        // soft glow under the value arc
+                        drawArc(grad, 0f, sweep * f, false, tl, arcSize, alpha = 0.25f * appear, style = Stroke(sw * 2.6f, cap = StrokeCap.Round))
+                        drawArc(grad, 0f, sweep * f, false, tl, arcSize, alpha = appear, style = Stroke(sw, cap = StrokeCap.Round))
+                        // a light running along the filled part
+                        val run = sweep * f * flow
+                        drawArc(Color.White, run, (10f).coerceAtMost(sweep * f), false, tl, arcSize, alpha = 0.55f * appear * (1f - flow),
+                            style = Stroke(sw * 0.6f, cap = StrokeCap.Round))
+                    }
+                    val a = Math.toRadians((start + sweep * f).toDouble()).toFloat()
                     val tip = Offset(cx + rr * cos(a), cy + rr * sin(a))
-                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = glow), c1.copy(alpha = 0f)), tip, sw * 1.8f), sw * 1.8f, tip)
-                    drawCircle(Color.White, sw * 0.32f, tip)
+                    drawCircle(Brush.radialGradient(listOf(c1.copy(alpha = 0.7f * breathe * appear), c1.copy(alpha = 0f)), tip, sw * 2.2f), sw * 2.2f, tip)
+                    drawCircle(Color.White.copy(alpha = appear), sw * 0.38f, tip)
                 }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(num, color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 6.dp)) {
+                Text(num, color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Black)
                 Text(unit, color = c1, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             }
         }

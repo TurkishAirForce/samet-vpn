@@ -95,7 +95,7 @@ function drawGauge(cv, f, c1, c2) {
   x.lineCap = 'round'; x.lineWidth = sw; x.strokeStyle = 'rgba(255,255,255,.07)'; x.beginPath(); x.arc(cx, cy, R, Math.PI, 2 * Math.PI); x.stroke();
   for (let i = 0; i <= 10; i++) { const a = Math.PI + i * Math.PI / 10, r1 = R - sw * 1.3, r2 = r1 - (i % 5 ? 4 : 7) * d;
     x.lineWidth = 1.5 * d; x.strokeStyle = `rgba(255,255,255,${i / 10 <= f ? .5 : .15})`; x.beginPath(); x.moveTo(cx + r1 * Math.cos(a), cy + r1 * Math.sin(a)); x.lineTo(cx + r2 * Math.cos(a), cy + r2 * Math.sin(a)); x.stroke(); }
-  if (f > 0.003) {
+  if (f > 0.015) {
     const g = x.createLinearGradient(cx - R, 0, cx + R, 0); g.addColorStop(0, c2); g.addColorStop(1, c1);
     x.lineWidth = sw; x.strokeStyle = g; x.beginPath(); x.arc(cx, cy, R, Math.PI, Math.PI + Math.PI * f); x.stroke();
     const a = Math.PI + Math.PI * f, tx = cx + R * Math.cos(a), ty = cy + R * Math.sin(a), gg = x.createRadialGradient(tx, ty, 0, tx, ty, sw * 1.8);
