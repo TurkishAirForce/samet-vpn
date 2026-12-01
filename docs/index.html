@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SametVPN</title>
+<style>
+  :root { --bg:#070B18; --card:#111833; --card2:#1A2347; --text:#E8ECFF; --muted:#8A93B8; --green:#2EE6A6; --blue:#5B7CFF; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:radial-gradient(1200px 600px at 50% -10%, rgba(46,230,166,.14), transparent), var(--bg); color:var(--text);
+         font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:40px 16px 60px; }
+  .logo { width:96px; height:96px; margin:8px auto 18px; position:relative; }
+  .logo::before, .logo::after { content:""; position:absolute; inset:0; border-radius:50%; border:2px solid var(--green); animation:pulse 2.6s linear infinite; }
+  .logo::after { animation-delay:1.3s; }
+  .logo svg { position:relative; width:96px; height:96px; filter:drop-shadow(0 0 24px rgba(46,230,166,.5)); }
+  @keyframes pulse { from { transform:scale(1); opacity:.6 } to { transform:scale(1.9); opacity:0 } }
+  @media (prefers-reduced-motion: reduce) { .logo::before, .logo::after { animation:none; opacity:0 } }
+  h1 { text-align:center; font-size:34px; margin:0; } h1 span { color:var(--green); }
+  .sub { text-align:center; color:var(--muted); margin:6px 0 28px; }
+  .btn { display:flex; align-items:center; justify-content:center; gap:10px; padding:18px; border-radius:20px; font-weight:700; font-size:18px;
+         color:#07130f; background:linear-gradient(135deg,var(--green),#7af5cb); text-decoration:none; box-shadow:0 10px 40px rgba(46,230,166,.3);
+         transition:transform .15s ease; }
+  .btn:active { transform:scale(.97); }
+  .ver { text-align:center; color:var(--muted); font-size:13px; margin-top:10px; min-height:20px; }
+  .card { background:var(--card); border-radius:20px; padding:18px 20px; margin-top:16px; }
+  .card h2 { font-size:17px; margin:0 0 8px; }
+  ol { margin:0; padding-left:20px; color:var(--muted); } li { margin:6px 0; } b { color:var(--text); }
+  .feat { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
+  .feat div { background:var(--card); border-radius:16px; padding:12px 14px; font-size:14px; color:var(--muted); }
+  .feat div b { display:block; color:var(--text); }
+  code { background:var(--card2); padding:2px 6px; border-radius:6px; font-size:13px; word-break:break-all; }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">
+    <svg viewBox="0 0 24 24"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2EE6A6"/><stop offset="1" stop-color="#5B7CFF"/></linearGradient></defs>
+      <path fill="url(#g)" d="M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5l-9,-4z"/>
+      <path fill="#0B1229" d="M10,17l-4,-4 1.41,-1.41L10,14.17l6.59,-6.59L18,9l-8,8z"/></svg>
+  </div>
+  <h1>Samet<span>VPN</span></h1>
+  <p class="sub">Hızlı, gizli ve engellere dayanıklı kişisel VPN · Android</p>
+
+  <a class="btn" href="https://github.com/TurkishAirForce/samet-vpn/releases/latest/download/SametVPN.apk">⬇ Android için indir</a>
+  <div class="ver" id="ver"></div>
+
+  <div class="feat">
+    <div><b>Reality gizleme</b>Trafik sıradan HTTPS gibi görünür</div>
+    <div><b>Kill switch</b>VPN koparsa internet kesilir</div>
+    <div><b>Uygulama seçimi</b>İstediğin uygulamaları dışarıda bırak</div>
+    <div><b>Kendi güncellemesi</b>Yeni sürümü uygulama haber verir</div>
+  </div>
+
+  <div class="card">
+    <h2>Kurulum</h2>
+    <ol>
+      <li>Yukarıdaki düğmeyle <b>SametVPN.apk</b>'yı indir ve aç.</li>
+      <li>Telefon sorarsa <b>"Bu kaynaktan izin ver"</b>i aç, sonra <b>Yükle</b>.</li>
+      <li>Uygulamada <b>Sunucular → QR tara</b> ile sunucunun QR kodunu okut.</li>
+      <li>Ortadaki düğmeye dokun. Yeşil olunca korunuyorsun.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>Sunucu kurulumu</h2>
+    <ol>
+      <li>Yurt dışında bir Ubuntu sunucusu aç (ör. Oracle Cloud ücretsiz katman).</li>
+      <li>Sunucuda şunu çalıştır:<br><code>curl -fsSL https://raw.githubusercontent.com/TurkishAirForce/samet-vpn/main/server/kurulum.sh | sudo bash</code></li>
+      <li>Ekrana çıkan QR kodu uygulamayla okut.</li>
+    </ol>
+  </div>
+</main>
+<script>
+  fetch("https://api.github.com/repos/TurkishAirForce/samet-vpn/releases/latest")
+    .then(r => r.ok ? r.json() : null)
+    .then(j => { if (j) document.getElementById("ver").textContent = "Son sürüm: " + j.tag_name.replace(/^v/, ""); })
+    .catch(() => {});
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+-keep class libv2ray.** { *; }
+-keep class go.** { *; }
+-dontwarn go.**
+-dontwarn libv2ray.**

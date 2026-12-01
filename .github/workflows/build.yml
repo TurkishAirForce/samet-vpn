@@ -1,0 +1,80 @@
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Download Xray core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p app/libs
+          gh release download -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D app/libs
+
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.0.${{ github.run_number }}"; fi
+          echo "VNAME=$V" >> "$GITHUB_ENV"
+          echo "VCODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Keystore
+        env:
+          KS_B64: ${{ secrets.KS_B64 }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/samet.p12"
+          echo "KS_PATH=$RUNNER_TEMP/samet.p12" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk SametVPN.apk
+          ls -la SametVPN.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SametVPN-${{ env.VNAME }}
+          path: SametVPN.apk
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" SametVPN.apk --title "SametVPN $VNAME" --notes "SametVPN $VNAME"
+
+      - name: Notify phone
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          NTFY: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          curl -s -H "Title: SametVPN $VNAME hazir" -H "Tags: white_check_mark" \
+            -H "Click: https://turkishairforce.github.io/samet-vpn/" \
+            -d "Yeni surum yayinda. Uygulama kendisi de haber verecek." "https://ntfy.sh/$NTFY" > /dev/null
+
+      - name: Notify failure
+        if: failure()
+        env:
+          NTFY: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          curl -s -H "Title: SametVPN derleme hatasi" -H "Tags: x" -d "Derleme basarisiz, duzeltiliyor." "https://ntfy.sh/$NTFY" > /dev/null
