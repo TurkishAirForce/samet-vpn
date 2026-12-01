@@ -122,6 +122,38 @@ object XrayConfig {
         return o
     }
 
+    /**
+     * Discord mode, no server: Discord's DNS goes over encrypted DoH and its TLS hello is split
+     * into fragments, which gets past the SNI filter. Traffic stays direct, so speed and ping are unchanged.
+     */
+    fun buildDiscord(mtu: Int): String {
+        val sniff = JSONObject().put("enabled", true).put("routeOnly", true)
+            .put("destOverride", JSONArray(listOf("http", "tls", "quic")))
+        val inbounds = JSONArray().put(JSONObject().put("tag", "tun").put("protocol", "tun")
+            .put("settings", JSONObject().put("name", "xray0").put("MTU", mtu).put("userLevel", 8))
+            .put("sniffing", sniff))
+        val outbounds = JSONArray()
+            .put(JSONObject().put("tag", "bypass").put("protocol", "freedom").put("settings", JSONObject()
+                .put("domainStrategy", "UseIPv4")
+                .put("fragment", JSONObject().put("packets", "tlshello").put("length", "100-200").put("interval", "10-20"))))
+            .put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
+        val rules = JSONArray()
+            .put(JSONObject().put("type", "field").put("port", "53").put("outboundTag", "dns-out"))
+            .put(JSONObject().put("type", "field").put("network", "tcp,udp").put("outboundTag", "bypass"))
+        val policy = JSONObject()
+            .put("levels", JSONObject().put("8", JSONObject().put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1)))
+            .put("system", JSONObject().put("statsOutboundUplink", true).put("statsOutboundDownlink", true))
+        return JSONObject()
+            .put("log", JSONObject().put("loglevel", "warning"))
+            .put("stats", JSONObject())
+            .put("policy", policy)
+            .put("dns", JSONObject().put("servers", JSONArray(listOf("https://1.1.1.1/dns-query"))).put("queryStrategy", "UseIPv4"))
+            .put("inbounds", inbounds)
+            .put("outbounds", outbounds)
+            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
+            .toString()
+    }
+
     fun build(l: Link, withTun: Boolean, mtu: Int, tracePort: Int = 0): String {
         val sniff = JSONObject().put("enabled", true).put("routeOnly", true)
             .put("destOverride", JSONArray(listOf("http", "tls", "quic")))

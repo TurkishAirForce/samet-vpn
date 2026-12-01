@@ -550,7 +550,7 @@ fun SettingsScreen(onApps: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth().enter(0), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ModeCard("🎮", "Discord modu", "Sadece Discord tünelden · oyun pingi etkilenmez", m == "discord", Modifier.weight(1f)) { pick("discord") }
+                ModeCard("🎮", "Discord modu", "Sunucusuz Discord açıcı · oyun pingi etkilenmez", m == "discord", Modifier.weight(1f)) { pick("discord") }
                 ModeCard("🛡️", "Tam koruma", "Bütün uygulamalar tünelden", m == "all", Modifier.weight(1f)) { pick("all") }
             }
         }

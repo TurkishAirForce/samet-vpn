@@ -46,9 +46,15 @@ function render() {
   else sub.textContent = st === 'error' ? S.error : st === 'connecting' ? 'Şifreli tünel kuruluyor' : (S.mode === 'discord' ? 'Discord için bağlan, oyunlar etkilenmez' : 'Korunmak için bağlan');
 
   document.querySelectorAll('.mode').forEach(b => b.classList.toggle('sel', b.dataset.mode === S.mode));
-  $('flag').innerHTML = sel?.auto && !S.exit ? '⚡' : flag(cc);
-  $('locName').textContent = sel ? (sel.auto ? 'Akıllı konum' : (country(sel.cc) || sel.name)) : 'Akıllı konum';
-  $('locSub').textContent = S.exit && st === 'on' ? `${country(S.exit.cc)} · ${S.exit.ip}` : sel?.auto || !sel ? 'En hızlı sunucu · otomatik' : sel.name;
+  if (S.mode === 'discord') {
+    $('flag').innerHTML = '🎮';
+    $('locName').textContent = 'Discord açıcı';
+    $('locSub').textContent = 'Sunucu gerekmez · tam hız, ping değişmez';
+  } else {
+    $('flag').innerHTML = sel?.auto && !S.exit ? '⚡' : flag(cc);
+    $('locName').textContent = sel ? (sel.auto ? 'Akıllı konum' : (country(sel.cc) || sel.name)) : 'Akıllı konum';
+    $('locSub').textContent = S.exit && st === 'on' ? `${country(S.exit.cc)} · ${S.exit.ip}` : sel?.auto || !sel ? 'En hızlı sunucu · otomatik' : sel.name;
+  }
 
   $('speed').classList.toggle('hidden', st !== 'on');
   const c = $('connect'); c.className = 'connect ' + st;

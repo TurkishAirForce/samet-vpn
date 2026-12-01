@@ -106,12 +106,13 @@ async function connect() {
   if (core) return;
   setStatus({ status: 'connecting', error: '', exit: null });
   try {
+    const discord = settings.mode === 'discord';
     let p = selected();
-    if (!p) p = await ensureAuto();
+    if (!p && !discord) p = await ensureAuto();   // Discord mode needs no server
     if (!fs.existsSync(binPath())) throw new Error('sing-box.exe bulunamadı');
     const clashPort = await freePort(); const mixedPort = await freePort();
     const secret = crypto.randomBytes(16).toString('hex');
-    const cfg = buildConfig({ link: p.link, mode: settings.mode, clashPort, secret, mixedPort });
+    const cfg = buildConfig({ link: p && p.link, mode: settings.mode, clashPort, secret, mixedPort });
     const runFile = path.join(dataDir, 'run.json');
     fs.writeFileSync(runFile, JSON.stringify(cfg));
     let errText = '';
@@ -129,7 +130,7 @@ async function connect() {
     if (!ok) throw new Error(errText.match(/FATAL[^\n]*/)?.[0] || 'Çekirdek başlamadı (yönetici izni gerekli olabilir)');
     setStatus({ status: 'on', since: Date.now() });
     startTraffic(clashPort, secret);
-    trace(mixedPort).then(x => { if (x) { setStatus({ exit: x }); p.cc = x.cc; save(); send('state', publicState()); } }).catch(() => {});
+    if (!discord) trace(mixedPort).then(x => { if (x) { setStatus({ exit: x }); p.cc = x.cc; save(); send('state', publicState()); } }).catch(() => {});
   } catch (e) {
     disconnect(true);
     setStatus({ status: 'error', error: e.message || String(e) });

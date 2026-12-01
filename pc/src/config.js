@@ -94,15 +94,62 @@ function proxyOutbound(l) {
   return o;
 }
 
+const TUN = {
+  type: 'tun',
+  tag: 'tun-in',
+  interface_name: 'SametVPN',
+  address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
+  mtu: 1500,
+  auto_route: true,
+  strict_route: true,
+  stack: 'system',
+};
+
 /**
- * mode: 'discord' (only Discord goes through the tunnel, games stay direct)
- *       'full'    (everything through the tunnel)
+ * Discord mode, no server needed: Discord's names are looked up over encrypted DNS and its
+ * TLS handshakes are split into several records, which gets past the SNI filter.
+ * Everything stays on the direct route, so games keep their normal ping.
+ */
+function buildDiscordConfig({ clashPort, secret }) {
+  return {
+    log: { level: 'warn', timestamp: true },
+    dns: {
+      servers: [
+        { type: 'https', tag: 'doh', server: '1.1.1.1' },
+        { type: 'local', tag: 'dns-local' },
+      ],
+      rules: [{ domain_suffix: DISCORD_DOMAINS, server: 'doh' }],
+      final: 'dns-local',
+    },
+    inbounds: [TUN],
+    outbounds: [{ type: 'direct', tag: 'direct' }],
+    route: {
+      auto_detect_interface: true,
+      find_process: true,
+      default_domain_resolver: 'dns-local',
+      rules: [
+        { action: 'sniff' },
+        { protocol: 'dns', action: 'hijack-dns' },
+        { ip_is_private: true, outbound: 'direct' },
+        { domain_suffix: DISCORD_DOMAINS, action: 'resolve', server: 'doh' },
+        { domain_suffix: DISCORD_DOMAINS, action: 'route-options', tls_record_fragment: true },
+        { process_name: DISCORD_PROCESSES, action: 'route-options', tls_record_fragment: true },
+      ],
+      final: 'direct',
+    },
+    experimental: { clash_api: { external_controller: `127.0.0.1:${clashPort}`, secret } },
+  };
+}
+
+/**
+ * mode: 'discord' (server-less Discord unblock, games stay direct)
+ *       'full'    (everything through the chosen server)
  */
 function buildConfig({ link, mode, clashPort, secret, mixedPort }) {
+  if (mode === 'discord') return buildDiscordConfig({ clashPort, secret });
   const l = parseLink(link);
   if (!l) throw new Error('Sunucu bağlantısı okunamadı');
   const isWg = l.proto === 'wireguard';
-  const discord = mode === 'discord';
 
   const rules = [
     { action: 'sniff' },
@@ -111,10 +158,6 @@ function buildConfig({ link, mode, clashPort, secret, mixedPort }) {
     { process_name: SELF_PROCESSES, outbound: 'direct' },
     { inbound: ['mixed-in'], outbound: 'proxy' },
   ];
-  if (discord) {
-    rules.push({ process_name: DISCORD_PROCESSES, outbound: 'proxy' });
-    rules.push({ domain_suffix: DISCORD_DOMAINS, outbound: 'proxy' });
-  }
 
   const cfg = {
     log: { level: 'warn', timestamp: true },
@@ -123,29 +166,16 @@ function buildConfig({ link, mode, clashPort, secret, mixedPort }) {
         { type: 'https', tag: 'dns-remote', server: '1.1.1.1', detour: 'proxy' },
         { type: 'local', tag: 'dns-local' },
       ],
-      rules: discord ? [{ domain_suffix: DISCORD_DOMAINS, server: 'dns-remote' }] : [],
-      final: discord ? 'dns-local' : 'dns-remote',
+      final: 'dns-remote',
     },
-    inbounds: [
-      {
-        type: 'tun',
-        tag: 'tun-in',
-        interface_name: 'SametVPN',
-        address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
-        mtu: 1500,
-        auto_route: true,
-        strict_route: true,
-        stack: 'system',
-      },
-      { type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: mixedPort },
-    ],
+    inbounds: [TUN, { type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: mixedPort }],
     outbounds: [{ type: 'direct', tag: 'direct' }],
     route: {
       auto_detect_interface: true,
       find_process: true,
       default_domain_resolver: 'dns-local',
       rules,
-      final: discord ? 'direct' : 'proxy',
+      final: 'proxy',
     },
     experimental: {
       clash_api: { external_controller: `127.0.0.1:${clashPort}`, secret },
@@ -156,4 +186,4 @@ function buildConfig({ link, mode, clashPort, secret, mixedPort }) {
   return cfg;
 }
 
-module.exports = { buildConfig, parseLink, confToLink, DISCORD_DOMAINS };
+module.exports = { buildConfig, buildDiscordConfig, parseLink, confToLink, DISCORD_DOMAINS };

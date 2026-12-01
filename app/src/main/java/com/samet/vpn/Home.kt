@@ -149,7 +149,7 @@ fun HomeScreen(openLocations: () -> Unit) {
         when (status) {
             is VStatus.On, VStatus.Connecting -> SametVpnService.stop(ctx)
             else -> {
-                if (sel != null) { startVpn(); return }
+                if (sel != null || Prefs.appMode.value == "discord") { startVpn(); return }
                 if (preparing) return
                 preparing = true
                 VpnState.status.value = VStatus.Connecting
@@ -179,11 +179,26 @@ fun HomeScreen(openLocations: () -> Unit) {
             rel?.let { UpdateCard(it) }
         }
 
-        val cc = exit?.cc ?: sel?.let { countries[it.id] }
+        val mode by Prefs.appMode.collectAsState()
+        val discordMode = mode == "discord"
+        val cc = if (discordMode) null else exit?.cc ?: sel?.let { countries[it.id] }
         Globe(status, cc, Modifier.fillMaxWidth().weight(1f)) { toggle() }
         StatusText(status)
         Spacer(Modifier.height(14.dp))
-        LocationCard(sel, cc, exit, status, openLocations)
+        if (discordMode) {
+            Row(
+                Modifier.fillMaxWidth().glass(26.dp).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(50.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet.copy(alpha = 0.35f), Cyan.copy(alpha = 0.25f)))),
+                    contentAlignment = Alignment.Center) { Text("🎮", fontSize = 26.sp) }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Discord modu", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Sunucu gerekmez · tam hız, oyun pingi değişmez", color = Muted, fontSize = 13.sp)
+                }
+            }
+        } else LocationCard(sel, cc, exit, status, openLocations)
         Spacer(Modifier.height(12.dp))
         AnimatedVisibility(status is VStatus.On, enter = expandVertically(spring(dampingRatio = 0.7f)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Column { SpeedPanel(); Spacer(Modifier.height(12.dp)) }

@@ -60,12 +60,15 @@ class SametVpnService : VpnService() {
             if (VpnState.status.value !is VStatus.On) VpnState.status.value = VStatus.On(System.currentTimeMillis())
             return
         }
-        val p = Prefs.selected() ?: return fail("Önce bir sunucu ekle")
-        val link = XrayConfig.parse(p.link) ?: return fail("Sunucu bağlantısı okunamadı")
+        val discord = Prefs.appMode.value == "discord"
+        val p = Prefs.selected()
+        if (!discord && p == null) return fail("Önce bir sunucu ekle")
+        val link = if (discord) null else (XrayConfig.parse(p!!.link) ?: return fail("Sunucu bağlantısı okunamadı"))
+        val name = if (discord) "Discord modu" else p!!.name
         VpnState.status.value = VStatus.Connecting
         try {
             val b = Builder()
-                .setSession(p.name)
+                .setSession(name)
                 .setMtu(MTU)
                 .addAddress("10.111.0.2", 30)
                 .addRoute("0.0.0.0", 0)
@@ -87,14 +90,15 @@ class SametVpnService : VpnService() {
             )
             val fd = b.establish() ?: return fail("VPN izni verilmedi")
             tun = fd
-            val tracePort = try { java.net.ServerSocket(0).use { it.localPort } } catch (e: Exception) { 0 }
-            Core.controller.startLoop(XrayConfig.build(link, true, MTU, tracePort), fd.fd)
+            val tracePort = if (discord) 0 else try { java.net.ServerSocket(0).use { it.localPort } } catch (e: Exception) { 0 }
+            val config = if (link == null) XrayConfig.buildDiscord(MTU) else XrayConfig.build(link, true, MTU, tracePort)
+            Core.controller.startLoop(config, fd.fd)
             if (!Core.running) throw IllegalStateException("Çekirdek başlamadı")
             VpnState.reset()
             VpnState.status.value = VStatus.On(System.currentTimeMillis())
             Prefs.wasConnected = true
-            startStats(p.name)
-            if (tracePort > 0) thread(isDaemon = true, name = "trace") {
+            startStats(name)
+            if (tracePort > 0 && p != null) thread(isDaemon = true, name = "trace") {
                 for (i in 0 until 4) {
                     try { Thread.sleep(if (i == 0) 800L else 2500L) } catch (e: InterruptedException) { return@thread }
                     if (!Core.running) return@thread
@@ -121,7 +125,7 @@ class SametVpnService : VpnService() {
                 try {
                     Core.controller.queryAllOutboundTrafficStats().split(';').forEach {
                         val a = it.split(',')
-                        if (a.size == 3 && a[0] == "proxy") {
+                        if (a.size == 3 && (a[0] == "proxy" || a[0] == "bypass")) {
                             val v = a[2].toLongOrNull() ?: 0L
                             if (a[1] == "uplink") up += v else if (a[1] == "downlink") down += v
                         }
