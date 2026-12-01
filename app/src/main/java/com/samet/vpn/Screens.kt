@@ -107,6 +107,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Most wanted VPN countries first, like the big apps. */
+val POPULAR = listOf("US", "GB", "DE", "NL", "CA", "FR", "JP", "CH", "SE", "IT", "AU", "SG", "ES", "FI", "PL", "RO", "NO", "AT", "BE", "IE")
+
 /** Slides and fades an item in, staggered by its index. */
 @Composable
 fun Modifier.enter(index: Int): Modifier {
@@ -206,25 +209,58 @@ fun LocationsScreen(onPicked: () -> Unit) {
                     onDelete = null, modifier = Modifier.enter(1), accent = true,
                 ) { chooseAuto() }
             }
-            item { SectionLabel("Tüm konumlar") }
-            if (shown.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().enter(2).glass(24.dp).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("🌍", fontSize = 40.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text(if (query.isBlank()) "Henüz ülke eklenmedi" else "Sonuç yok", color = TextMain, fontWeight = FontWeight.Bold)
-                    if (query.isBlank()) Text(
-                        "Her ülke gerçek bir sunucu demek. + ile WireGuard dosyası (.conf), QR ya da bağlantı ekle; ülke burada bayrağıyla listelenir.",
-                        color = Muted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            // Every country in the catalog; only those with a real server can be chosen.
+            val byCc = mine.groupBy { countries[it.id] }
+            val catalog = (POPULAR + Geo.coords.keys.sortedBy { countryName(it) }).distinct()
+                .filter { query.isBlank() || countryName(it).contains(query, true) }
+            val ready = catalog.filter { byCc[it] != null }
+            val missing = catalog.filter { byCc[it] == null }
+            val unknown = shown.filter { !Geo.coords.containsKey(it.second ?: "") }.map { it.first }
+
+            if (ready.isNotEmpty() || unknown.isNotEmpty()) item { SectionLabel("Bağlanabileceğin ülkeler") }
+            itemsIndexed(ready, key = { _, cc -> "r$cc" }) { i, cc ->
+                val list = byCc[cc]!!
+                val best = list.minByOrNull { pings[it.id]?.takeIf { p -> p >= 0 } ?: Long.MAX_VALUE } ?: list.first()
+                LocationRow(
+                    flag = flagOf(cc), title = countryName(cc),
+                    sub = if (list.size > 1) "${list.size} sunucu" else best.name,
+                    selected = list.any { it.id == curId }, ping = pings[best.id],
+                    onDelete = if (list.size == 1) ({ toDelete = best }) else null,
+                    modifier = Modifier.enter(i + 2),
+                ) { choose(list.firstOrNull { it.id == curId } ?: best) }
+            }
+            itemsIndexed(unknown, key = { _, p -> p.id }) { i, p ->
+                LocationRow(
+                    flag = flagOf(countries[p.id]), title = p.name, sub = XrayConfig.parse(p.link)?.label ?: "",
+                    selected = p.id == curId, ping = pings[p.id], onDelete = { toDelete = p },
+                    modifier = Modifier.enter(i + 2 + ready.size),
+                ) { choose(p) }
+            }
+            item {
+                Column {
+                    SectionLabel("Tüm ülkeler")
+                    Text(
+                        "Sunucusu olmayan ülkeye dokununca o ülke için sunucu eklersin. Sunucu eklenmeden oradan çıkış yapılamaz.",
+                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
                     )
                 }
             }
-            itemsIndexed(shown, key = { _, it -> it.first.id }) { i, (p, cc) ->
-                LocationRow(
-                    flag = flagOf(cc), title = countryName(cc).ifBlank { p.name },
-                    sub = if (cc != null) p.name else (XrayConfig.parse(p.link)?.label ?: ""),
-                    selected = p.id == curId, ping = pings[p.id], onDelete = { toDelete = p },
-                    modifier = Modifier.enter(i + 2),
-                ) { choose(p) }
+            itemsIndexed(missing, key = { _, cc -> "m$cc" }) { i, cc ->
+                Row(
+                    Modifier.fillMaxWidth().enter(i + 3).clip(RoundedCornerShape(20.dp))
+                        .clickable { sheet = true }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.05f)), contentAlignment = Alignment.Center) {
+                        Text(flagOf(cc), fontSize = 22.sp, modifier = Modifier.graphicsLayer { alpha = 0.55f })
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(countryName(cc), color = TextMain.copy(alpha = 0.6f), fontWeight = FontWeight.SemiBold)
+                        Text("Sunucu yok · eklemek için dokun", color = Muted.copy(alpha = 0.8f), fontSize = 12.sp)
+                    }
+                    Icon(Icons.Rounded.Add, null, tint = Muted)
+                }
             }
         }
 
