@@ -14,6 +14,7 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
+import java.io.File
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -26,6 +27,8 @@ import java.util.concurrent.TimeUnit
 class App : Application() {
     companion object {
         lateinit var ctx: App
+        /** Previous version name if this launch is the first after an update ("" on first install). */
+        var justUpdatedFrom: String? = null
     }
 
     override fun onCreate() {
@@ -33,6 +36,14 @@ class App : Application() {
         ctx = this
         Prefs.init(this)
         Notifs.channels(this)
+        if (Prefs.lastVersion != BuildConfig.VERSION_NAME) {
+            // Fresh version: drop leftovers of the previous one.
+            File(cacheDir, "updates").deleteRecursively()
+            File(cacheDir, "image_manager_disk_cache").deleteRecursively()
+            justUpdatedFrom = Prefs.lastVersion
+            Prefs.lastVersion = BuildConfig.VERSION_NAME
+            Prefs.notifiedVersion = ""
+        }
         val req = PeriodicWorkRequestBuilder<UpdateWorker>(12, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
@@ -96,10 +107,25 @@ class UpdateWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.action == Intent.ACTION_BOOT_COMPLETED && Prefs.autoConnect &&
-            Prefs.selected() != null && VpnService.prepare(c) == null
-        ) {
-            try { SametVpnService.start(c) } catch (_: Exception) { }
+        val canStart = Prefs.selected() != null && VpnService.prepare(c) == null
+        when (i.action) {
+            Intent.ACTION_BOOT_COMPLETED -> if (Prefs.autoConnect && canStart) {
+                try { SametVpnService.start(c) } catch (_: Exception) { }
+            }
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                // The update closed the app: bring the VPN back if it was on, and say so.
+                if ((Prefs.wasConnected || Prefs.autoConnect) && canStart) {
+                    try { SametVpnService.start(c) } catch (_: Exception) { }
+                }
+                val n = NotificationCompat.Builder(c, Notifs.UPD)
+                    .setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle("SametVPN ${BuildConfig.VERSION_NAME} kuruldu")
+                    .setContentText("Güncelleme tamam. Açmak için dokun.")
+                    .setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+                    .build()
+                try { c.getSystemService(NotificationManager::class.java).notify(2, n) } catch (_: Exception) { }
+            }
         }
     }
 }

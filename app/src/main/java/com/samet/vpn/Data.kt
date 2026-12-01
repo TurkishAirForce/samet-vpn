@@ -121,6 +121,22 @@ object Prefs {
         get() = sp.getString("subs", "")!!.split('\n').filter { it.isNotBlank() }
         set(v) { sp.edit().putString("subs", v.joinToString("\n")).apply() }
 
+    var lastVersion: String
+        get() = sp.getString("lastVersion", "")!!
+        set(v) { sp.edit().putString("lastVersion", v).apply() }
+
+    var wasConnected: Boolean
+        get() = sp.getBoolean("wasConnected", false)
+        set(v) { sp.edit().putBoolean("wasConnected", v).apply() }
+
+    fun resetAll() {
+        setProfiles(emptyList())
+        subs = emptyList()
+        countries.value = emptyMap()
+        setExcluded(emptySet())
+        sp.edit().remove("countries").remove("notified").apply()
+    }
+
     var notifiedVersion: String
         get() = sp.getString("notified", "")!!
         set(v) { sp.edit().putString("notified", v).apply() }

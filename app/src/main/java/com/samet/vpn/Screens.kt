@@ -392,6 +392,7 @@ fun SettingsScreen(onApps: () -> Unit) {
     var updText by remember { mutableStateOf("Şu an: ${BuildConfig.VERSION_NAME}") }
     var rel by remember { mutableStateOf<Updater.Rel?>(null) }
     var core by remember { mutableStateOf("…") }
+    var askReset by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { core = withContext(Dispatchers.IO) { Core.version() } }
 
     LazyColumn(
@@ -440,6 +441,27 @@ fun SettingsScreen(onApps: () -> Unit) {
             })
         }
         item { SettingRow(Icons.Rounded.Info, "Hakkında", "SametVPN ${BuildConfig.VERSION_NAME} · Xray $core", Modifier.enter(4), tint = Amber) }
+        item {
+            SettingRow(Icons.Rounded.Delete, "Her şeyi sıfırla", "Sunucuları, konumları ve ayarları temizler", Modifier.enter(5), tint = Red,
+                onClick = { askReset = true })
+        }
+    }
+
+    if (askReset) {
+        AlertDialog(
+            onDismissRequest = { askReset = false },
+            title = { Text("Her şey sıfırlansın mı?") },
+            text = { Text("Eklediğin sunucular ve ayarlar silinir. Bu geri alınamaz.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (VpnState.status.value is VStatus.On) SametVpnService.stop(ctx)
+                    Prefs.resetAll(); auto = false; Prefs.autoConnect = false; askReset = false
+                    Toast.makeText(ctx, "Sıfırlandı", Toast.LENGTH_SHORT).show()
+                }) { Text("Sıfırla", color = Red) }
+            },
+            dismissButton = { TextButton(onClick = { askReset = false }) { Text("Vazgeç") } },
+            containerColor = Card,
+        )
     }
 }
 

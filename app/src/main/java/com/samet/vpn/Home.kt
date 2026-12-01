@@ -126,6 +126,10 @@ fun HomeScreen(openLocations: () -> Unit) {
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     LaunchedEffect(Unit) {
+        App.justUpdatedFrom?.takeIf { it.isNotBlank() }?.let {
+            Toast.makeText(ctx, "SametVPN ${BuildConfig.VERSION_NAME} yüklendi", Toast.LENGTH_LONG).show()
+            App.justUpdatedFrom = null
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)

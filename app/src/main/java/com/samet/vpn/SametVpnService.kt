@@ -40,6 +40,7 @@ class SametVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            Prefs.wasConnected = false
             exec.execute { shutdown() }
             return START_NOT_STICKY
         }
@@ -84,6 +85,7 @@ class SametVpnService : VpnService() {
             if (!Core.running) throw IllegalStateException("Çekirdek başlamadı")
             VpnState.reset()
             VpnState.status.value = VStatus.On(System.currentTimeMillis())
+            Prefs.wasConnected = true
             startStats(p.name)
             if (tracePort > 0) thread(isDaemon = true, name = "trace") {
                 for (i in 0 until 4) {
@@ -150,6 +152,7 @@ class SametVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        Prefs.wasConnected = false
         exec.execute { shutdown() }
     }
 
