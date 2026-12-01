@@ -15,6 +15,7 @@ data class Link(
 ) {
     val label: String
         get() {
+            if (proto == "wireguard") return if (name.contains("WARP")) "WireGuard · Cloudflare WARP" else "WireGuard"
             val sec = q["security"] ?: if (proto == "trojan") "tls" else "none"
             val net = q["type"] ?: "tcp"
             return "${proto.uppercase()} · ${sec.replaceFirstChar { it.uppercase() }} · $net"
@@ -34,7 +35,7 @@ object XrayConfig {
             }
             val u = URI(s)
             val proto = u.scheme?.lowercase() ?: return null
-            if (proto != "vless" && proto != "trojan") return null
+            if (proto != "vless" && proto != "trojan" && proto != "wireguard") return null
             val id = u.rawUserInfo?.let { dec(it) } ?: return null
             val host = u.host?.trim('[', ']') ?: return null
             val q = u.rawQuery?.split('&')?.mapNotNull {
@@ -47,7 +48,29 @@ object XrayConfig {
         }
     }
 
+    private fun wireguard(l: Link): JSONObject {
+        val q = l.q
+        val host = if (l.host.contains(':')) "[${l.host}]" else l.host
+        val peer = JSONObject()
+            .put("publicKey", (q["publickey"] ?: q["publicKey"] ?: "").replace(' ', '+'))
+            .put("endpoint", "$host:${l.port}")
+            .put("keepAlive", 25)
+            .put("allowedIPs", JSONArray(listOf("0.0.0.0/0", "::/0")))
+        q["presharedkey"]?.takeIf { it.isNotBlank() }?.let { peer.put("preSharedKey", it) }
+        val s = JSONObject()
+            .put("secretKey", l.id.replace(' ', '+'))
+            .put("address", JSONArray((q["address"] ?: "172.16.0.2/32").split(',').map { it.trim() }.filter { it.isNotEmpty() }))
+            .put("peers", JSONArray().put(peer))
+            .put("mtu", q["mtu"]?.toIntOrNull() ?: 1280)
+            .put("noKernelTun", true)
+        q["reserved"]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 3 }?.let {
+            s.put("reserved", JSONArray(it))
+        }
+        return JSONObject().put("tag", "proxy").put("protocol", "wireguard").put("settings", s)
+    }
+
     private fun outbound(l: Link): JSONObject {
+        if (l.proto == "wireguard") return wireguard(l)
         val q = l.q
         val o = JSONObject().put("tag", "proxy").put("protocol", l.proto)
         if (l.proto == "vless") {

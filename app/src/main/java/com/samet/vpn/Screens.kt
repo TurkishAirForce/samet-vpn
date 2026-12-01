@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Info
@@ -115,6 +116,17 @@ fun ServersScreen(onBack: () -> Unit) {
     }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { addInput(it) } }
 
+    fun addWarp() {
+        busy = true
+        scope.launch {
+            val err = withContext(Dispatchers.IO) {
+                try { Warp.addProfile(); null } catch (e: Exception) { e.message ?: "Bağlantı hatası" }
+            }
+            busy = false
+            Toast.makeText(ctx, err ?: "Ücretsiz sunucu eklendi", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun choose(p: Profile) {
         if (p.id == selId) return
         Prefs.select(p.id)
@@ -133,11 +145,29 @@ fun ServersScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
             if (profiles.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Lock, null, tint = Muted, modifier = Modifier.size(48.dp))
                     Spacer(Modifier.height(12.dp))
                     Text("Henüz sunucu yok", color = TextMain, fontWeight = FontWeight.SemiBold)
-                    Text("Sunucunun QR kodunu okut ya da bağlantıyı kopyalayıp yapıştır.", color = Muted, fontSize = 14.sp)
+                    Text("Ücretsiz modu ekle ya da kendi sunucunun QR kodunu okut.", color = Muted, fontSize = 14.sp)
+                }
+            }
+            if (profiles.none { it.link.startsWith("wireguard://") && it.name.contains("WARP") }) item {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Green.copy(alpha = 0.22f), Card)))
+                        .clickable(enabled = !busy) { addWarp() }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Green.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Bolt, null, tint = Green)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Ücretsiz bağlan", color = TextMain, fontWeight = FontWeight.SemiBold)
+                        Text("Sunucu gerekmez · Cloudflare WARP ağı", color = Muted, fontSize = 13.sp)
+                    }
+                    Text("Ekle", color = Green, fontWeight = FontWeight.Bold)
                 }
             }
             items(profiles, key = { it.id }) { p ->
