@@ -9,7 +9,7 @@ const tls = require('tls');
 const net = require('net');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { buildConfig, parseLink, confToLink } = require('./config');
+const { buildConfig, buildBypassConfig, parseLink, confToLink } = require('./config');
 
 const REPO = 'TurkishAirForce/samet-vpn';
 const AUTO_NAME = 'Otomatik · En yakın';
@@ -104,42 +104,66 @@ async function ensureAuto() {
 // ---------- core ----------
 async function connect() {
   if (core) return;
-  setStatus({ status: 'connecting', error: '', exit: null });
+  setStatus({ status: 'connecting', error: '', exit: null, fallback: false });
   try {
     const discord = settings.mode === 'discord';
     let p = selected();
     if (!p && !discord) p = await ensureAuto();   // Discord mode needs no server
     if (!fs.existsSync(binPath())) throw new Error('sing-box.exe bulunamadı');
-    const clashPort = await freePort(); const mixedPort = await freePort();
-    const secret = crypto.randomBytes(16).toString('hex');
-    const cfg = buildConfig({ link: p && p.link, mode: settings.mode, clashPort, secret, mixedPort });
-    const runFile = path.join(dataDir, 'run.json');
-    fs.writeFileSync(runFile, JSON.stringify(cfg));
-    let errText = '';
-    core = spawn(binPath(), ['run', '-c', runFile, '-D', dataDir], { windowsHide: true });
-    core.stderr.on('data', d => { errText = (errText + d.toString()).slice(-2000); });
-    core.on('exit', code => {
-      core = null; stopTraffic();
-      if (state.status !== 'off') {
-        const m = errText.match(/FATAL[^\n]*/);
-        setStatus({ status: quitting ? 'off' : 'error', error: m ? m[0].replace(/.*FATAL\[\d+\]\s*/, '').slice(0, 160) : `Çekirdek kapandı (${code})` });
-      }
-    });
-    // Wait for the controller to answer.
-    const ok = await waitFor(() => apiGet(clashPort, secret, '/version'), 10000);
-    if (!ok) throw new Error(errText.match(/FATAL[^\n]*/)?.[0] || 'Çekirdek başlamadı (yönetici izni gerekli olabilir)');
-    setStatus({ status: 'on', since: Date.now() });
-    startTraffic(clashPort, secret);
-    if (!discord) trace(mixedPort).then(x => { if (x) { setStatus({ exit: x }); p.cc = x.cc; save(); send('state', publicState()); } }).catch(() => {});
+    const mixedPort = await freePort();
+    await startCore(o => buildConfig({ link: p && p.link, mode: settings.mode, mixedPort, ...o }));
+    if (discord) { setStatus({ status: 'on', since: Date.now() }); return; }
+
+    // Make sure data really flows through the server; some networks let the
+    // handshake through but drop everything after it.
+    let x = null;
+    for (let i = 0; i < 2 && !x && core; i++) x = await Promise.race([trace(mixedPort).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))]);
+    if (!core) return;
+    if (x) {
+      setStatus({ status: 'on', since: Date.now(), exit: x });
+      p.cc = x.cc; save(); send('state', publicState());
+      return;
+    }
+    // Server tunnel is blocked here → switch to the server-less unblocker.
+    await restartCore(o => buildBypassConfig({ ...o, all: true }));
+    setStatus({ status: 'on', since: Date.now(), fallback: true, exit: null });
+    if (Notification.isSupported()) new Notification({ title: 'SametVPN', body: 'Sunucu bu ağda engelli. Sunucusuz engel aşıcı moda geçildi — siteler açılır, hız düşmez.' }).show();
   } catch (e) {
     disconnect(true);
     setStatus({ status: 'error', error: e.message || String(e) });
   }
 }
+async function startCore(make) {
+  const clashPort = await freePort();
+  const secret = crypto.randomBytes(16).toString('hex');
+  const runFile = path.join(dataDir, 'run.json');
+  fs.writeFileSync(runFile, JSON.stringify(make({ clashPort, secret })));
+  let errText = '';
+  const proc = spawn(binPath(), ['run', '-c', runFile, '-D', dataDir], { windowsHide: true });
+  core = proc;
+  proc.stderr.on('data', d => { errText = (errText + d.toString()).slice(-2000); });
+  proc.on('exit', code => {
+    if (core !== proc) return;          // replaced on purpose
+    core = null; stopTraffic();
+    if (state.status !== 'off') {
+      const m = errText.match(/FATAL[^\n]*/);
+      setStatus({ status: quitting ? 'off' : 'error', error: m ? m[0].replace(/.*FATAL\[\d+\]\s*/, '').slice(0, 160) : `Çekirdek kapandı (${code})` });
+    }
+  });
+  const ok = await waitFor(() => apiGet(clashPort, secret, '/version'), 10000);
+  if (!ok) throw new Error(errText.match(/FATAL[^\n]*/)?.[0] || 'Çekirdek başlamadı (yönetici izni gerekli olabilir)');
+  stopTraffic();
+  startTraffic(clashPort, secret);
+}
+async function restartCore(make) {
+  const old = core; core = null; stopTraffic();
+  if (old) { try { old.kill(); } catch {} await new Promise(r => setTimeout(r, 800)); }
+  await startCore(make);
+}
 function disconnect(silent) {
   stopTraffic();
   if (core) { try { core.kill(); } catch {} core = null; }
-  if (!silent) setStatus({ status: 'off', since: 0, exit: null, error: '' });
+  if (!silent) setStatus({ status: 'off', since: 0, exit: null, error: '', fallback: false });
 }
 function waitFor(fn, ms) {
   const end = Date.now() + ms;
@@ -174,7 +198,7 @@ function stopTraffic() { if (trafficReq) { try { trafficReq.destroy(); } catch {
 /** Asks Cloudflare, through the tunnel, which IP and country we exit from. */
 function trace(mixedPort) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port: mixedPort, method: 'CONNECT', path: 'one.one.one.one:443', timeout: 10000 });
+    const req = http.request({ host: '127.0.0.1', port: mixedPort, method: 'CONNECT', path: 'one.one.one.one:443', timeout: 6000 });
     req.on('connect', (_r, socket) => {
       const t = tls.connect({ socket, servername: 'one.one.one.one' }, () => {
         t.write('GET /cdn-cgi/trace HTTP/1.1\r\nHost: one.one.one.one\r\nUser-Agent: SametVPN\r\nConnection: close\r\n\r\n');
@@ -267,7 +291,22 @@ app.whenReady().then(() => {
   createWindow();
   try { tray = new Tray(nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 })); tray.on('click', () => { win.show(); win.focus(); }); updateTray(); } catch {}
   if (settings.autoConnect) connect();
+  setTimeout(bgUpdateCheck, 60 * 1000);
+  setInterval(bgUpdateCheck, 3 * 60 * 60 * 1000);
 });
+
+// Checks for a new version in the background and offers it with a Windows notification.
+let notifiedVersion = '';
+async function bgUpdateCheck() {
+  const u = await checkUpdate().catch(() => null);
+  if (!u) return;
+  send('updateAvailable', u);
+  if (u.version === notifiedVersion || !Notification.isSupported()) return;
+  notifiedVersion = u.version;
+  const n = new Notification({ title: 'SametVPN ' + u.version + ' hazır', body: 'Güncellemek için tıkla. Ayarların ve konumların korunur.' });
+  n.on('click', () => { if (win) { win.show(); win.focus(); } installUpdate(u).catch(() => {}); });
+  n.show();
+}
 app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
 app.on('before-quit', () => { quitting = true; disconnect(true); });
 

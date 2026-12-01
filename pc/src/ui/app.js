@@ -43,13 +43,17 @@ function render() {
   const sub = $('sub'); sub.className = 'sub' + (st === 'on' ? ' timer' : st === 'error' ? ' err' : '');
   clearInterval(timer);
   if (st === 'on') { const t = () => { const s = Math.max(0, (Date.now() - S.since) / 1000 | 0); sub.textContent = [s / 3600 | 0, (s / 60 | 0) % 60, s % 60].map(x => String(x).padStart(2, '0')).join(':'); }; t(); timer = setInterval(t, 1000); }
-  else sub.textContent = st === 'error' ? S.error : st === 'connecting' ? 'Şifreli tünel kuruluyor' : (S.mode === 'discord' ? 'Discord için bağlan, oyunlar etkilenmez' : 'Korunmak için bağlan');
+  else sub.textContent = st === 'error' ? S.error : st === 'connecting' ? 'Şifreli tünel kuruluyor · bağlantı sınanıyor' : (S.mode === 'discord' ? 'Discord için bağlan, oyunlar etkilenmez' : 'Korunmak için bağlan');
 
   document.querySelectorAll('.mode').forEach(b => b.classList.toggle('sel', b.dataset.mode === S.mode));
   if (S.mode === 'discord') {
     $('flag').innerHTML = '🎮';
     $('locName').textContent = 'Discord açıcı';
     $('locSub').textContent = 'Sunucu gerekmez · tam hız, ping değişmez';
+  } else if (S.fallback && st === 'on') {
+    $('flag').innerHTML = '🛡️';
+    $('locName').textContent = 'Engel aşıcı';
+    $('locSub').textContent = 'Sunucu bu ağda engelli · sunucusuz mod, tam hız';
   } else {
     $('flag').innerHTML = sel?.auto && !S.exit ? '⚡' : flag(cc);
     $('locName').textContent = sel ? (sel.auto ? 'Akıllı konum' : (country(sel.cc) || sel.name)) : 'Akıllı konum';
@@ -142,6 +146,7 @@ function closeDrawer() { $('servers').classList.remove('open'); }
   $('addConf').onclick = async () => { const n = await sv.addFiles(); if (n) toast(n + ' konum eklendi'); };
   $('addPaste').onclick = async () => { let t = ''; try { t = await navigator.clipboard.readText(); } catch {} const n = await sv.addText(t); toast(n ? n + ' konum eklendi' : 'Panoda geçerli bağlantı yok'); };
   $('auto').onchange = e => sv.setAuto(e.target.checked);
-  const u = await sv.checkUpdate();
-  if (u) { $('upText').textContent = u.version + ' — güncellemek için tıkla'; $('update').classList.remove('hidden'); $('update').onclick = () => { $('upText').textContent = 'İndiriliyor…'; sv.installUpdate(u); }; }
+  const showUpdate = u => { if (!u) return; $('upText').textContent = u.version + ' — güncellemek için tıkla'; $('update').classList.remove('hidden'); $('update').onclick = () => { $('upText').textContent = 'İndiriliyor…'; sv.installUpdate(u); }; };
+  sv.on('updateAvailable', showUpdate);
+  showUpdate(await sv.checkUpdate());
 })();

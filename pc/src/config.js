@@ -106,11 +106,26 @@ const TUN = {
 };
 
 /**
- * Discord mode, no server needed: Discord's names are looked up over encrypted DNS and its
- * TLS handshakes are split into several records, which gets past the SNI filter.
- * Everything stays on the direct route, so games keep their normal ping.
+ * Server-less unblock: names are looked up over encrypted DNS and TLS handshakes are split
+ * into several records, which gets past DNS/SNI filters. Traffic stays on the direct route,
+ * so speed and game ping are untouched.
+ *   all=false → only Discord (Discord mode)
+ *   all=true  → every site (fallback when the server tunnel is blocked on this network)
  */
-function buildDiscordConfig({ clashPort, secret }) {
+function buildBypassConfig({ clashPort, secret, all }) {
+  const rules = [
+    { action: 'sniff' },
+    { protocol: 'dns', action: 'hijack-dns' },
+    { ip_is_private: true, outbound: 'direct' },
+    { process_name: SELF_PROCESSES, outbound: 'direct' },
+  ];
+  if (all) {
+    rules.push({ protocol: 'tls', action: 'route-options', tls_record_fragment: true });
+  } else {
+    rules.push({ domain_suffix: DISCORD_DOMAINS, action: 'resolve', server: 'doh' });
+    rules.push({ domain_suffix: DISCORD_DOMAINS, action: 'route-options', tls_record_fragment: true });
+    rules.push({ process_name: DISCORD_PROCESSES, action: 'route-options', tls_record_fragment: true });
+  }
   return {
     log: { level: 'warn', timestamp: true },
     dns: {
@@ -118,28 +133,22 @@ function buildDiscordConfig({ clashPort, secret }) {
         { type: 'https', tag: 'doh', server: '1.1.1.1' },
         { type: 'local', tag: 'dns-local' },
       ],
-      rules: [{ domain_suffix: DISCORD_DOMAINS, server: 'doh' }],
-      final: 'dns-local',
+      rules: all ? [] : [{ domain_suffix: DISCORD_DOMAINS, server: 'doh' }],
+      final: all ? 'doh' : 'dns-local',
     },
     inbounds: [TUN],
     outbounds: [{ type: 'direct', tag: 'direct' }],
     route: {
       auto_detect_interface: true,
       find_process: true,
-      default_domain_resolver: 'dns-local',
-      rules: [
-        { action: 'sniff' },
-        { protocol: 'dns', action: 'hijack-dns' },
-        { ip_is_private: true, outbound: 'direct' },
-        { domain_suffix: DISCORD_DOMAINS, action: 'resolve', server: 'doh' },
-        { domain_suffix: DISCORD_DOMAINS, action: 'route-options', tls_record_fragment: true },
-        { process_name: DISCORD_PROCESSES, action: 'route-options', tls_record_fragment: true },
-      ],
+      default_domain_resolver: all ? 'doh' : 'dns-local',
+      rules,
       final: 'direct',
     },
     experimental: { clash_api: { external_controller: `127.0.0.1:${clashPort}`, secret } },
   };
 }
+const buildDiscordConfig = o => buildBypassConfig({ ...o, all: false });
 
 /**
  * mode: 'discord' (server-less Discord unblock, games stay direct)
@@ -186,4 +195,4 @@ function buildConfig({ link, mode, clashPort, secret, mixedPort }) {
   return cfg;
 }
 
-module.exports = { buildConfig, buildDiscordConfig, parseLink, confToLink, DISCORD_DOMAINS };
+module.exports = { buildConfig, buildDiscordConfig, buildBypassConfig, parseLink, confToLink, DISCORD_DOMAINS };
