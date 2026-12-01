@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 150" width="920" height="300">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34F5B5"/><stop offset="0.5" stop-color="#22D3EE"/><stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="#FF9F1C"/>
+    </linearGradient>
+    <linearGradient id="pv" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F472B6"/><stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <rect width="460" height="150" fill="#04050D"/>
+
+  <!-- 5: S monogram -->
+  <g transform="translate(10,10)">
+    <rect width="100" height="100" rx="24" fill="#0B1229"/>
+    <path d="M66,33 A16,14 0 1,0 50,50 A16,14 0 1,1 34,67" fill="none" stroke="url(#g)" stroke-width="13" stroke-linecap="round"/>
+    <circle cx="66" cy="33" r="3" fill="#fff"/>
+    <text x="50" y="128" fill="#8D93B5" font-family="sans-serif" font-size="13" font-weight="700" text-anchor="middle">5</text>
+  </g>
+
+  <!-- 6: Altıgen kilit -->
+  <g transform="translate(125,10)">
+    <rect width="100" height="100" rx="24" fill="#0B1229"/>
+    <path d="M50,18 L77.7,34 L77.7,66 L50,82 L22.3,66 L22.3,34 Z" fill="none" stroke="url(#g)" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M41,49 V42 a9,9 0 0,1 18,0 V49" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
+    <rect x="36" y="48" width="28" height="21" rx="5" fill="#fff"/>
+    <circle cx="50" cy="57" r="3" fill="#0B1229"/>
+    <rect x="48.8" y="58" width="2.4" height="6" rx="1" fill="#0B1229"/>
+    <text x="50" y="128" fill="#8D93B5" font-family="sans-serif" font-size="13" font-weight="700" text-anchor="middle">6</text>
+  </g>
+
+  <!-- 7: Kanatlı kalkan -->
+  <g transform="translate(240,10)">
+    <rect width="100" height="100" rx="24" fill="#0B1229"/>
+    <path d="M38,40 C27,37 15,42 8,52 C18,48 26,48 32,50 C22,52 16,58 13,65 C21,59 29,57 36,57 Z" fill="url(#gold)"/>
+    <path d="M38,40 C27,37 15,42 8,52 C18,48 26,48 32,50 C22,52 16,58 13,65 C21,59 29,57 36,57 Z" fill="url(#gold)" transform="translate(100,0) scale(-1,1)"/>
+    <path d="M50,26 L64,32 V47 C64,59 58,67 50,71 C42,67 36,59 36,47 V32 Z" fill="url(#gold)"/>
+    <path d="M50,33 L58,37 V47 C58,55 54,60 50,63 C46,60 42,55 42,47 V37 Z" fill="#0B1229"/>
+    <text x="50" y="128" fill="#8D93B5" font-family="sans-serif" font-size="13" font-weight="700" text-anchor="middle">7</text>
+  </g>
+
+  <!-- 8: Sinyalli kalkan -->
+  <g transform="translate(355,10)">
+    <rect width="100" height="100" rx="24" fill="#0B1229"/>
+    <path d="M50,14 L78,25 V47 C78,66 66,80 50,86 C34,80 22,66 22,47 V25 Z" fill="url(#pv)" opacity="0.18"/>
+    <path d="M50,14 L78,25 V47 C78,66 66,80 50,86 C34,80 22,66 22,47 V25 Z" fill="none" stroke="url(#pv)" stroke-width="4.5" stroke-linejoin="round"/>
+    <circle cx="50" cy="61" r="4.5" fill="#fff"/>
+    <path d="M40.5,52 A13.5,13.5 0 0,1 59.5,52" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M33,44.5 A24,24 0 0,1 67,44.5" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" opacity="0.7"/>
+    <text x="50" y="128" fill="#8D93B5" font-family="sans-serif" font-size="13" font-weight="700" text-anchor="middle">8</text>
+  </g>
+</svg>

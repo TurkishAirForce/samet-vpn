@@ -2,49 +2,33 @@
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-
-    <!-- Back half of the orbit (behind the globe) -->
-    <group android:rotation="-22" android:pivotX="54" android:pivotY="54">
-        <path android:pathData="M19,54 a35,11 0 0,1 70,0"
-            android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeAlpha="0.45">
-            <aapt:attr name="android:strokeColor">
-                <gradient android:type="linear" android:startX="19" android:startY="54" android:endX="89" android:endY="54">
-                    <item android:offset="0" android:color="#FF8B5CF6" />
-                    <item android:offset="1" android:color="#FF22D3EE" />
+    <!-- Winged shield, drawn on a 100 grid, scaled into the adaptive-icon safe zone -->
+    <group android:translateX="4" android:translateY="4" android:scaleX="0.8" android:scaleY="0.8" android:pivotX="50" android:pivotY="50">
+        <path android:pathData="M38,40 C27,37 15,42 8,52 C18,48 26,48 32,50 C22,52 16,58 13,65 C21,59 29,57 36,57 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="8" android:startY="37" android:endX="38" android:endY="65">
+                    <item android:offset="0" android:color="#FFFFE08A" />
+                    <item android:offset="1" android:color="#FFFF9F1C" />
                 </gradient>
             </aapt:attr>
         </path>
-    </group>
-
-    <!-- Globe -->
-    <path android:pathData="M54,32 a22,22 0 1,0 0.01,0 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="36" android:startY="34" android:endX="72" android:endY="76">
-                <item android:offset="0" android:color="#FF34F5B5" />
-                <item android:offset="0.55" android:color="#FF22D3EE" />
-                <item android:offset="1" android:color="#FF8B5CF6" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Highlight -->
-    <path android:pathData="M42,40 a16,16 0 0,1 14,-5" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.55"
-        android:strokeWidth="2.6" android:strokeLineCap="round" />
-    <!-- Meridian and parallels -->
-    <path android:pathData="M54,32 a9,22 0 1,0 0.01,0" android:strokeColor="#FF0B1229" android:strokeAlpha="0.75" android:strokeWidth="2" />
-    <path android:pathData="M32,54 L76,54" android:strokeColor="#FF0B1229" android:strokeAlpha="0.75" android:strokeWidth="2" />
-    <path android:pathData="M35.6,44 L72.4,44 M35.6,64 L72.4,64" android:strokeColor="#FF0B1229" android:strokeAlpha="0.5" android:strokeWidth="1.6" />
-
-    <!-- Front half of the orbit and the satellite -->
-    <group android:rotation="-22" android:pivotX="54" android:pivotY="54">
-        <path android:pathData="M89,54 a35,11 0 0,1 -70,0"
-            android:strokeWidth="3" android:strokeLineCap="round">
-            <aapt:attr name="android:strokeColor">
-                <gradient android:type="linear" android:startX="89" android:startY="54" android:endX="19" android:endY="54">
-                    <item android:offset="0" android:color="#FFFFFFFF" />
-                    <item android:offset="1" android:color="#FF34F5B5" />
+        <path android:pathData="M62,40 C73,37 85,42 92,52 C82,48 74,48 68,50 C78,52 84,58 87,65 C79,59 71,57 64,57 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="92" android:startY="37" android:endX="62" android:endY="65">
+                    <item android:offset="0" android:color="#FFFFE08A" />
+                    <item android:offset="1" android:color="#FFFF9F1C" />
                 </gradient>
             </aapt:attr>
         </path>
-        <path android:pathData="M76.5,62.4 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" android:fillColor="#FFFFFFFF" />
+        <path android:pathData="M50,26 L64,32 V47 C64,59 58,67 50,71 C42,67 36,59 36,47 V32 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="36" android:startY="26" android:endX="64" android:endY="71">
+                    <item android:offset="0" android:color="#FFFFE08A" />
+                    <item android:offset="1" android:color="#FFFF9F1C" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#FF0B1229"
+            android:pathData="M50,33 L58,37 V47 C58,55 54,60 50,63 C46,60 42,55 42,47 V37 Z" />
     </group>
 </vector>
