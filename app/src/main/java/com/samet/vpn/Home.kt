@@ -186,7 +186,7 @@ fun HomeScreen(openLocations: () -> Unit) {
         LocationCard(sel, cc, exit, status, openLocations)
         Spacer(Modifier.height(12.dp))
         AnimatedVisibility(status is VStatus.On, enter = expandVertically(spring(dampingRatio = 0.7f)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            Column { SpeedRow(); Spacer(Modifier.height(12.dp)) }
+            Column { SpeedPanel(); Spacer(Modifier.height(12.dp)) }
         }
         ConnectPill(status) { toggle() }
         Spacer(Modifier.height(100.dp))
@@ -249,6 +249,106 @@ fun ConnectPill(status: VStatus, onClick: () -> Unit) {
                 Text(t, color = if (on) c1 else Bg, fontWeight = FontWeight.Black, fontSize = 16.sp, letterSpacing = 2.sp)
             }
         }
+    }
+}
+
+fun speedParts(b: Long): Pair<String, String> = when {
+    b < 1024 -> "$b" to "B/s"
+    b < 1024 * 1024 -> String.format("%.1f", b / 1024f) to "KB/s"
+    else -> String.format("%.2f", b / 1048576f) to "MB/s"
+}
+
+@Composable
+fun SpeedPanel() {
+    val down by VpnState.down.collectAsState()
+    val up by VpnState.up.collectAsState()
+    val totalDown by VpnState.totalDown.collectAsState()
+    val totalUp by VpnState.totalUp.collectAsState()
+    val hd by VpnState.histDown.collectAsState()
+    val hu by VpnState.histUp.collectAsState()
+    Column(Modifier.fillMaxWidth().glass(26.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Gauge("İndirme", Icons.Rounded.ArrowDownward, down, totalDown, Mint, Cyan, Modifier.weight(1f))
+            Gauge("Yükleme", Icons.Rounded.ArrowUpward, up, totalUp, Violet, Pink, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(8.dp))
+        LiveWave(hd, hu)
+    }
+}
+
+@Composable
+fun Gauge(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, value: Long, total: Long, c1: Color, c2: Color, modifier: Modifier) {
+    // Log scale up to ~100 MB/s so both slow and fast lines move the needle.
+    val target = if (value <= 0) 0f else (kotlin.math.ln(1f + value / 1024f) / kotlin.math.ln(1f + 102400f)).coerceIn(0f, 1f)
+    val f by animateFloatAsState(target, spring(dampingRatio = 0.55f, stiffness = 45f), label = "g")
+    val shown by animateFloatAsState(value.toFloat(), tween(800, easing = FastOutSlowInEasing), label = "v")
+    val inf = rememberInfiniteTransition(label = "gi")
+    val glow by inf.animateFloat(0.5f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "gl")
+    val (num, unit) = speedParts(shown.toLong())
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.BottomCenter) {
+            Canvas(Modifier.fillMaxSize()) {
+                val sw = 9.dp.toPx()
+                val d = minOf(size.width, size.height * 2f) - sw * 2
+                val tl = Offset((size.width - d) / 2f, sw)
+                val arcSize = Size(d, d)
+                val cx = size.width / 2f; val cy = sw + d / 2f; val rr = d / 2f
+                drawArc(Color.White.copy(alpha = 0.07f), 180f, 180f, false, tl, arcSize, style = Stroke(sw, cap = StrokeCap.Round))
+                // ticks
+                for (i in 0..10) {
+                    val a = Math.toRadians(180.0 + i * 18.0).toFloat()
+                    val r1 = rr - sw * 1.3f; val r2 = r1 - (if (i % 5 == 0) 7.dp.toPx() else 4.dp.toPx())
+                    drawLine(Color.White.copy(alpha = if (i / 10f <= f) 0.5f else 0.15f),
+                        Offset(cx + r1 * cos(a), cy + r1 * sin(a)), Offset(cx + r2 * cos(a), cy + r2 * sin(a)), 1.5f.dp.toPx(), cap = StrokeCap.Round)
+                }
+                if (f > 0.002f) {
+                    drawArc(Brush.horizontalGradient(listOf(c2, c1), startX = tl.x, endX = tl.x + d), 180f, 180f * f, false, tl, arcSize,
+                        style = Stroke(sw, cap = StrokeCap.Round))
+                    val a = Math.toRadians(180.0 + 180.0 * f).toFloat()
+                    val tip = Offset(cx + rr * cos(a), cy + rr * sin(a))
+                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = glow), c1.copy(alpha = 0f)), tip, sw * 1.8f), sw * 1.8f, tip)
+                    drawCircle(Color.White, sw * 0.32f, tip)
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(num, color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                Text(unit, color = c1, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = c1, modifier = Modifier.size(14.dp))
+            Text(" $label", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Toplam ${fmtBytes(total)}", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+fun LiveWave(hd: List<Long>, hu: List<Long>) {
+    val shift = remember { Animatable(0f) }
+    LaunchedEffect(hd) { shift.snapTo(1f); shift.animateTo(0f, tween(950, easing = LinearEasing)) }
+    Canvas(Modifier.fillMaxWidth().height(40.dp)) {
+        val max = (hd + hu).maxOrNull()?.coerceAtLeast(2048L)?.toFloat() ?: 2048f
+        val step = size.width / (hd.size - 2)
+        fun line(v: List<Long>, fill: Boolean): Path {
+            val p = Path()
+            v.forEachIndexed { i, x ->
+                val px = (i - 1 + shift.value) * step
+                val py = size.height - (x / max) * size.height * 0.9f
+                if (i == 0) p.moveTo(px, py) else {
+                    val ox = (i - 2 + shift.value) * step
+                    val oy = size.height - (v[i - 1] / max) * size.height * 0.9f
+                    p.cubicTo((ox + px) / 2, oy, (ox + px) / 2, py, px, py)
+                }
+            }
+            if (fill) { p.lineTo(size.width + step, size.height); p.lineTo(-step, size.height); p.close() }
+            return p
+        }
+        drawPath(line(hd, true), Brush.verticalGradient(listOf(Mint.copy(alpha = 0.32f), Color.Transparent)))
+        drawPath(line(hu, true), Brush.verticalGradient(listOf(Violet.copy(alpha = 0.25f), Color.Transparent)))
+        drawPath(line(hd, false), Mint, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(line(hu, false), Violet, style = Stroke(1.6f.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 

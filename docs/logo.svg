@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="216" height="216">
+  <defs>
+    <linearGradient id="orbitBack" x1="19" y1="54" x2="89" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="globe" x1="36" y1="34" x2="72" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#34F5B5"/><stop offset="0.55" stop-color="#22D3EE"/><stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="orbitFront" x1="89" y1="54" x2="19" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#34F5B5"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" rx="24" fill="#0B1229"/>
+  <g transform="rotate(-22 54 54)">
+    <path d="M19,54 a35,11 0 0,1 70,0" fill="none" stroke="url(#orbitBack)" stroke-width="2.4" stroke-linecap="round" stroke-opacity="0.45"/>
+  </g>
+  <path d="M54,32 a22,22 0 1,0 0.01,0 Z" fill="url(#globe)"/>
+  <path d="M42,40 a16,16 0 0,1 14,-5" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M54,32 a9,22 0 1,0 0.01,0" fill="none" stroke="#0B1229" stroke-opacity="0.75" stroke-width="2"/>
+  <path d="M32,54 L76,54" stroke="#0B1229" stroke-opacity="0.75" stroke-width="2"/>
+  <path d="M35.6,44 L72.4,44 M35.6,64 L72.4,64" stroke="#0B1229" stroke-opacity="0.5" stroke-width="1.6"/>
+  <g transform="rotate(-22 54 54)">
+    <path d="M89,54 a35,11 0 0,1 -70,0" fill="none" stroke="url(#orbitFront)" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="76.5" cy="62.4" r="4" fill="#fff"/>
+  </g>
+</svg>
