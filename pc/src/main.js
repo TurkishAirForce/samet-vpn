@@ -213,6 +213,7 @@ function apiGet(port, secret, p) {
   });
 }
 function startTraffic(port, secret) {
+  startPing();
   trafficReq = http.get({ host: '127.0.0.1', port, path: '/traffic', headers: { Authorization: `Bearer ${secret}` } }, res => {
     let buf = '';
     res.on('data', c => {
@@ -225,7 +226,16 @@ function startTraffic(port, secret) {
   });
   trafficReq.on('error', () => {});
 }
-function stopTraffic() { if (trafficReq) { try { trafficReq.destroy(); } catch {} trafficReq = null; } }
+// Ping: TCP handshake time to Cloudflare, every 3 s while connected.
+let pingTimer = null;
+function startPing() {
+  clearInterval(pingTimer);
+  const once = () => { const t = Date.now(), s = net.connect(443, '1.1.1.1'); s.setTimeout(2500);
+    s.on('connect', () => { send('ping', Date.now() - t); s.destroy(); }); s.on('timeout', () => { send('ping', 0); s.destroy(); }); s.on('error', () => send('ping', 0)); };
+  once(); pingTimer = setInterval(once, 3000);
+}
+function stopTraffic() {
+  clearInterval(pingTimer); pingTimer = null; if (trafficReq) { try { trafficReq.destroy(); } catch {} trafficReq = null; } }
 
 /** Asks Cloudflare, through the tunnel, which IP and country we exit from. */
 function trace(mixedPort) {

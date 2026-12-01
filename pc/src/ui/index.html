@@ -49,11 +49,16 @@
   </button>
 
   <div id="speed" class="card speed hidden">
-    <div class="gauges">
-      <div class="gauge"><canvas id="gDown"></canvas><div class="gv"><b id="vDown">0</b><small id="uDown">B/s</small></div><div class="gl down">↓ İndirme <em id="tDown"></em></div></div>
-      <div class="gauge"><canvas id="gUp"></canvas><div class="gv"><b id="vUp">0</b><small id="uUp">B/s</small></div><div class="gl up">↑ Yükleme <em id="tUp"></em></div></div>
+    <canvas id="hyper"></canvas>
+    <div class="hv">
+      <div class="hl"><span class="dot"></span>İNDİRME</div>
+      <div class="big"><b id="vDown">0</b><span id="uDown">KB/s</span></div>
+      <div class="hrow">
+        <span class="chip up">↑ <b id="vUp">0</b> <i id="uUp">KB/s</i></span>
+        <span class="chip pg">◉ <b id="vPing">–</b> <i>ms</i></span>
+        <span class="chip tot">Σ <b id="tDown">0 KB</b></span>
+      </div>
     </div>
-    <canvas id="wave"></canvas>
   </div>
 
   <div class="cwrap"><i class="ring r1"></i><i class="ring r2"></i><i class="ring r3"></i><button id="connect" class="connect"><span id="cText">BAĞLAN</span></button></div>

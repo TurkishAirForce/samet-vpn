@@ -8,7 +8,7 @@ if (!window.sv) {
   window.sv = {
     state: async () => s, on: (c, f) => (ls[c] = ls[c] || []).push(f),
     connect: async () => { s.status = 'connecting'; emit('state', s); setTimeout(() => { s.status = 'on'; s.since = Date.now() - 754000; s.exit = { ip: '104.28.212.41', cc: s.profiles.find(p => p.id === s.selected).cc }; emit('state', s);
-      tm = setInterval(() => emit('traffic', { down: Math.random() * 3.2e6 + 4e5, up: Math.random() * 5e5 + 6e4 }), 1000); }, 1800); },
+      tm = setInterval(() => { emit('traffic', { down: Math.random() * 3.2e6 + 4e5, up: Math.random() * 5e5 + 6e4 }); emit('ping', 30 + Math.random() * 20 | 0); }, 1000); }, 1800); },
     disconnect: async () => { clearInterval(tm); s.status = 'off'; s.exit = null; emit('state', s); },
     setMode: async m => { s.mode = m; emit('state', s); }, select: async id => { s.selected = id; emit('state', s); },
     addAuto: async () => 1, addText: async () => 0, addFiles: async () => 0, remove: async () => {}, setAuto: async () => {},
@@ -94,28 +94,35 @@ function renderList() {
   POPULAR.filter(cc => !have.has(cc)).forEach(cc => row(flag(cc), country(cc), 'Sunucu yok · eklemek için dokun', false, () => toast('Bu ülkenin .conf dosyasını aşağıdan ekle'), null, true));
 }
 
-function drawGauge(cv, f, c1, c2) {
-  const d = devicePixelRatio || 1, r = cv.getBoundingClientRect(); cv.width = r.width * d; cv.height = r.height * d;
-  const x = cv.getContext('2d'), sw = 9 * d, D = Math.min(cv.width, cv.height * 2) - sw * 2, cx = cv.width / 2, cy = sw + D / 2, R = D / 2;
-  x.lineCap = 'round'; x.lineWidth = sw; x.strokeStyle = 'rgba(255,255,255,.07)'; x.beginPath(); x.arc(cx, cy, R, Math.PI, 2 * Math.PI); x.stroke();
-  for (let i = 0; i <= 10; i++) { const a = Math.PI + i * Math.PI / 10, r1 = R - sw * 1.3, r2 = r1 - (i % 5 ? 4 : 7) * d;
-    x.lineWidth = 1.5 * d; x.strokeStyle = `rgba(255,255,255,${i / 10 <= f ? .5 : .15})`; x.beginPath(); x.moveTo(cx + r1 * Math.cos(a), cy + r1 * Math.sin(a)); x.lineTo(cx + r2 * Math.cos(a), cy + r2 * Math.sin(a)); x.stroke(); }
-  if (f > 0.015) {
-    const g = x.createLinearGradient(cx - R, 0, cx + R, 0); g.addColorStop(0, c2); g.addColorStop(1, c1);
-    x.lineWidth = sw; x.strokeStyle = g; x.beginPath(); x.arc(cx, cy, R, Math.PI, Math.PI + Math.PI * f); x.stroke();
-    const a = Math.PI + Math.PI * f, tx = cx + R * Math.cos(a), ty = cy + R * Math.sin(a), gg = x.createRadialGradient(tx, ty, 0, tx, ty, sw * 1.8);
-    gg.addColorStop(0, 'rgba(255,255,255,.9)'); gg.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gg; x.beginPath(); x.arc(tx, ty, sw * 1.8, 0, 6.283); x.fill();
-  }
-}
-function drawWave() {
-  const cv = $('wave'), d = devicePixelRatio || 1, r = cv.getBoundingClientRect(); cv.width = r.width * d; cv.height = r.height * d;
-  const x = cv.getContext('2d'), W = cv.width, H = cv.height, max = Math.max(2048, ...hist.down, ...hist.up), step = W / (hist.down.length - 1);
-  const line = (v, col, fill, lw) => {
-    x.beginPath(); v.forEach((y, i) => { const px = i * step, py = H - y / max * H * 0.9; i ? x.lineTo(px, py) : x.moveTo(px, py); });
-    if (fill) { x.lineTo(W, H); x.lineTo(0, H); x.closePath(); const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, col + '55'); g.addColorStop(1, col + '00'); x.fillStyle = g; x.fill(); }
-    else { x.strokeStyle = col; x.lineWidth = lw * d; x.lineJoin = 'round'; x.stroke(); }
-  };
-  line(hist.down, '#34F5B5', true); line(hist.up, '#8B5CF6', true); line(hist.down, '#34F5B5', false, 2); line(hist.up, '#8B5CF6', false, 1.6);
+// Speed panel: stars rush out of the middle, faster the more you download; a glowing
+// trace of the last 40 seconds runs along the bottom.
+const HS = Array.from({ length: 170 }, () => [Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random()]);
+let hyperT = performance.now(), warp = 0.1;
+function drawHyper(f) {
+  const cv = $('hyper'), d = devicePixelRatio || 1, r = cv.getBoundingClientRect();
+  if (cv.width !== (r.width * d | 0) || cv.height !== (r.height * d | 0)) { cv.width = r.width * d; cv.height = r.height * d; }
+  const x = cv.getContext('2d'), W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, now = performance.now(), dt = Math.min(0.1, (now - hyperT) / 1000); hyperT = now;
+  warp += ((0.12 + f * 2.2) - warp) * Math.min(1, dt * 3);
+  x.clearRect(0, 0, W, H);
+  // centre glow breathing with speed
+  const g = x.createRadialGradient(cx, cy, 0, cx, cy, W * 0.45); g.addColorStop(0, `rgba(52,245,181,${0.08 + f * 0.25})`); g.addColorStop(1, 'rgba(52,245,181,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const sx = W * 0.55, sy = H * 0.7;
+  HS.forEach(s => {
+    s[2] -= dt * warp;
+    if (s[2] <= 0.03) { s[0] = Math.random() * 2 - 1; s[1] = Math.random() * 2 - 1; s[2] = 1; }
+    const z = s[2], z2 = Math.min(1, z + dt * warp * 5 + 0.015), X = cx + s[0] / z * sx * 0.25, Y = cy + s[1] / z * sy * 0.25, X2 = cx + s[0] / z2 * sx * 0.25, Y2 = cy + s[1] / z2 * sy * 0.25;
+    const k = 1 - z, hue = 160 + (s[0] + 1) * 50;
+    x.strokeStyle = `hsla(${hue},95%,${65 + k * 25}%,${Math.min(1, k * 1.4)})`; x.lineWidth = (0.6 + k * 2.4) * d; x.lineCap = 'round';
+    x.beginPath(); x.moveTo(X2, Y2); x.lineTo(X, Y); x.stroke();
+  });
+  // dark hole behind the numbers
+  const v = x.createRadialGradient(cx, cy, 0, cx, cy, W * 0.24); v.addColorStop(0, 'rgba(4,5,13,.78)'); v.addColorStop(1, 'rgba(4,5,13,0)'); x.fillStyle = v; x.fillRect(0, 0, W, H);
+  // history trace along the bottom
+  const max = Math.max(2048, ...hist.down), step = W / (hist.down.length - 1), base = H - 6 * d, amp = H * 0.28;
+  const path = () => { x.beginPath(); hist.down.forEach((y, i) => { const px = i * step, py = base - Math.sqrt(y / max) * amp; i ? x.lineTo(px, py) : x.moveTo(px, py); }); };
+  path(); x.lineTo(W, H); x.lineTo(0, H); x.closePath(); const fg = x.createLinearGradient(0, base - amp, 0, H); fg.addColorStop(0, 'rgba(52,245,181,.28)'); fg.addColorStop(1, 'rgba(52,245,181,0)'); x.fillStyle = fg; x.fill();
+  path(); x.strokeStyle = '#34F5B5'; x.lineWidth = 2 * d; x.shadowColor = '#34F5B5'; x.shadowBlur = 10 * d; x.stroke(); x.shadowBlur = 0;
+  const lx = W, ly = base - Math.sqrt(hist.down[hist.down.length - 1] / max) * amp; x.fillStyle = '#fff'; x.beginPath(); x.arc(lx - 3 * d, ly, 3 * d, 0, 6.283); x.fill();
 }
 const lg = v => v <= 0 ? 0 : Math.min(1, Math.log(1 + v / 1024) / Math.log(1 + 102400));
 let target = { down: 0, up: 0 };
@@ -125,8 +132,8 @@ function animate() {
   if (S && S.status === 'on') {
     const [a, b] = parts(shown.down), [c, d] = parts(shown.up);
     $('vDown').textContent = a; $('uDown').textContent = b; $('vUp').textContent = c; $('uUp').textContent = d;
-    $('tDown').textContent = 'Toplam ' + bytes(tot.down); $('tUp').textContent = 'Toplam ' + bytes(tot.up);
-    drawGauge($('gDown'), shown.fd, '#34F5B5', '#22D3EE'); drawGauge($('gUp'), shown.fu, '#8B5CF6', '#F472B6');
+    $('tDown').textContent = bytes(tot.down + tot.up);
+    drawHyper(shown.fd);
   }
   requestAnimationFrame(animate);
 }
@@ -137,7 +144,8 @@ function closeDrawer() { $('servers').classList.remove('open'); }
 (async function init() {
   S = await sv.state(); render(); animate();
   sv.on('state', s => { const was = S.status; S = s; if (s.status === 'on' && was !== 'on') { tot.down = tot.up = 0; hist.down.fill(0); hist.up.fill(0); } render(); });
-  sv.on('traffic', t => { target = t; tot.down += t.down; tot.up += t.up; hist.down.push(t.down); hist.down.shift(); hist.up.push(t.up); hist.up.shift(); drawWave(); });
+  sv.on('traffic', t => { target = t; tot.down += t.down; tot.up += t.up; hist.down.push(t.down); hist.down.shift(); hist.up.push(t.up); hist.up.shift(); });
+  sv.on('ping', ms => { $('vPing').textContent = ms > 0 ? ms : '–'; });
   sv.on('updateProgress', p => { $('upBar').style.width = $('sBar').style.width = (p * 100) + '%'; $('upState').textContent = 'İndiriliyor… %' + Math.round(p * 100); });
   $('connect').onclick = () => (S.status === 'on' || S.status === 'connecting') ? sv.disconnect() : sv.connect();
   $('globe').onclick = $('connect').onclick;

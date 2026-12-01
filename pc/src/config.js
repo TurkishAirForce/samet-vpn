@@ -97,8 +97,10 @@ function proxyOutbound(l) {
 const TUN = {
   type: 'tun',
   tag: 'tun-in',
-  interface_name: 'SametVPN',
-  address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
+  interface_name: 'SametVPN Tunnel',
+  // IPv4 only: many Turkish lines have no IPv6, and advertising it on the adapter makes
+  // Windows and browsers try IPv6 first, which then fails ("network unreachable").
+  address: ['172.19.0.1/30'],
   mtu: 1500,
   auto_route: true,
   strict_route: true,
@@ -128,7 +130,7 @@ function buildBypassConfig({ clashPort, secret, all }) {
   } else {
     rules.push({ protocol: 'quic', domain_suffix: DISCORD_DOMAINS, action: 'reject' });
     rules.push({ network: 'udp', port: 443, process_name: DISCORD_PROCESSES, action: 'reject' });
-    rules.push({ domain_suffix: DISCORD_DOMAINS, action: 'resolve', server: 'doh' });
+    rules.push({ domain_suffix: DISCORD_DOMAINS, action: 'resolve', server: 'doh', strategy: 'ipv4_only' });
     rules.push({ domain_suffix: DISCORD_DOMAINS, action: 'route-options', tls_record_fragment: true });
     rules.push({ process_name: DISCORD_PROCESSES, action: 'route-options', tls_record_fragment: true });
   }
@@ -141,6 +143,7 @@ function buildBypassConfig({ clashPort, secret, all }) {
       ],
       rules: all ? [] : [{ domain_suffix: DISCORD_DOMAINS, server: 'doh' }],
       final: all ? 'doh' : 'dns-local',
+      strategy: 'ipv4_only',
     },
     inbounds: [TUN],
     outbounds: [{ type: 'direct', tag: 'direct' }],
@@ -182,6 +185,7 @@ function buildConfig({ link, mode, clashPort, secret, mixedPort }) {
         { type: 'local', tag: 'dns-local' },
       ],
       final: 'dns-remote',
+      strategy: 'ipv4_only',
     },
     inbounds: [TUN, { type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: mixedPort }],
     outbounds: [{ type: 'direct', tag: 'direct' }],

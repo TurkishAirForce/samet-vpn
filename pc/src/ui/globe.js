@@ -27,6 +27,12 @@
   const stars = Array.from({ length: 90 }, () => [Math.random(), Math.random(), Math.random() * 1.4 + 0.4, Math.random() * 6.28, Math.random()]);
 
   const bg = document.getElementById('bg'), gl = document.getElementById('globe');
+  // Mouse: the background follows the cursor (parallax, glow, stars move aside) and clicks send out ripples.
+  const M = { x: 0.5, y: 0.4, sx: 0.5, sy: 0.4, in: 0, active: 0 }, ripples = [];
+  addEventListener('pointermove', e => { M.x = e.clientX / innerWidth; M.y = e.clientY / innerHeight; M.in = 1; });
+  addEventListener('pointerleave', () => { M.in = 0; });
+  document.addEventListener('mouseleave', () => { M.in = 0; });
+  addEventListener('pointerdown', e => { ripples.push({ x: e.clientX / innerWidth, y: e.clientY / innerHeight, t: 0 }); if (ripples.length > 6) ripples.shift(); });
   const bx = bg.getContext('2d'), gx = gl.getContext('2d');
   function fit(c) { const d = devicePixelRatio || 1, r = c.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; return d; }
   let last = performance.now(), time = 0;
@@ -36,24 +42,43 @@
     const target = COLORS[st.status] || COLORS.off;
     st.c1 = mix(st.c1, hex(target[0]), Math.min(1, dt * 3)); st.c2 = mix(st.c2, hex(target[1]), Math.min(1, dt * 3));
     const tSpeed = st.status === 'connecting' ? 1.6 : st.status === 'on' ? 0.16 : 0.3;
-    st.speed += (tSpeed - st.speed) * Math.min(1, dt * 1.5); st.angle += st.speed * dt;
+    st.speed += (tSpeed - st.speed) * Math.min(1, dt * 1.5); st.angle += st.speed * dt; st.look = (st.look || 0) + ((M.sx - 0.5) * 0.9 - (st.look || 0)) * Math.min(1, dt * 4);
     st.arc += ((st.status === 'on' ? 1 : 0) - st.arc) * Math.min(1, dt * 2.5);
     st.intro = Math.min(1, st.intro + dt / 1.6);
     if (st.burst < 1) st.burst = Math.min(1, st.burst + dt / 1.2);
 
     // ---- background ----
     const d1 = fit(bg), W = bg.width, H = bg.height;
+    M.sx += (M.x - M.sx) * Math.min(1, dt * 6); M.sy += (M.y - M.sy) * Math.min(1, dt * 6);
+    M.active += (M.in - M.active) * Math.min(1, dt * 3);
+    ripples.forEach(r => r.t += dt); while (ripples.length && ripples[0].t > 1.6) ripples.shift();
+    const px = (M.sx - 0.5), py = (M.sy - 0.5), cx0 = M.sx * W, cy0 = M.sy * H;
     bx.fillStyle = '#04050D'; bx.fillRect(0, 0, W, H);
     const blob = (x, y, r, c, a) => { const g = bx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, rgba(c, a)); g.addColorStop(1, rgba(c, 0)); bx.fillStyle = g; bx.fillRect(0, 0, W, H); };
     const T = time / 20 * Math.PI * 2;
-    blob(W * (0.25 + 0.25 * Math.sin(T)), H * (0.18 + 0.08 * Math.cos(2 * T)), W * 0.95, st.c1, 0.22);
-    blob(W * (0.8 + 0.18 * Math.cos(T)), H * (0.45 + 0.1 * Math.sin(T)), W * 0.85, st.c2, 0.16);
+    blob(W * (0.25 + 0.25 * Math.sin(T)) - px * W * 0.12, H * (0.18 + 0.08 * Math.cos(2 * T)) - py * H * 0.08, W * 0.95, st.c1, 0.22);
+    blob(W * (0.8 + 0.18 * Math.cos(T)) - px * W * 0.2, H * (0.45 + 0.1 * Math.sin(T)) - py * H * 0.12, W * 0.85, st.c2, 0.16);
+    blob(cx0, cy0, W * 0.38, st.c2, 0.16 * M.active);
     blob(W * (0.5 + 0.3 * Math.sin(2 * T + 1)), H * 0.95, W * 0.9, hex('#8B5CF6'), 0.14);
+    const near = [], reach = 110 * d1;
     stars.forEach(s => {
-      const y = ((s[1] + time * 0.003 * (0.4 + s[4])) % 1) * H;
-      bx.fillStyle = `rgba(255,255,255,${0.15 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2 + s[3]))})`;
-      bx.beginPath(); bx.arc(s[0] * W, y, s[2] * d1, 0, 6.283); bx.fill();
+      const depth = 0.3 + s[4];
+      let x = s[0] * W - px * 40 * d1 * depth, y = ((s[1] + time * 0.003 * (0.4 + s[4])) % 1) * H - py * 30 * d1 * depth;
+      // stars move aside around the cursor
+      let dx = x - cx0, dy = y - cy0, dd = Math.hypot(dx, dy) || 1;
+      if (M.active > 0.01 && dd < reach) { const f = (1 - dd / reach) ** 2 * 26 * d1 * M.active; x += dx / dd * f; y += dy / dd * f; near.push([x, y, 1 - dd / reach]); }
+      // and get pushed by click ripples
+      let glow = 0;
+      ripples.forEach(r => { const rx = r.x * W, ry = r.y * H, rr = r.t * 520 * d1, q = Math.hypot(x - rx, y - ry), band = Math.max(0, 1 - Math.abs(q - rr) / (40 * d1)) * (1 - r.t / 1.6);
+        if (band > 0) { x += (x - rx) / (q || 1) * band * 14 * d1; y += (y - ry) / (q || 1) * band * 14 * d1; glow = Math.max(glow, band); } });
+      const a = 0.15 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2 + s[3]));
+      bx.fillStyle = glow > 0 ? rgba(mix([255, 255, 255], st.c1, glow), Math.min(1, a + glow)) : `rgba(255,255,255,${a})`;
+      bx.beginPath(); bx.arc(x, y, s[2] * d1 * (1 + glow * 1.4), 0, 6.283); bx.fill();
     });
+    // constellation lines from the cursor to nearby stars
+    near.forEach(([x, y, k]) => { bx.strokeStyle = rgba(st.c2, 0.45 * k * M.active); bx.lineWidth = d1; bx.beginPath(); bx.moveTo(cx0, cy0); bx.lineTo(x, y); bx.stroke(); });
+    // click ripple rings
+    ripples.forEach(r => { const k = 1 - r.t / 1.6; bx.strokeStyle = rgba(st.c1, 0.5 * k * k); bx.lineWidth = 2 * d1 * k; bx.beginPath(); bx.arc(r.x * W, r.y * H, r.t * 520 * d1, 0, 6.283); bx.stroke(); });
 
     // ---- globe ----
     const d = fit(gl), w = gl.width, h = gl.height, c = [w / 2, h / 2], R = Math.min(w, h) * 0.36 * (0.85 + 0.15 * st.intro);
@@ -63,7 +88,7 @@
     g = gx.createRadialGradient(c[0] - R * 0.4, c[1] - R * 0.45, 0, c[0], c[1], R * 1.5); g.addColorStop(0, rgba(st.c2, 0.22)); g.addColorStop(0.6, '#0A0F24'); g.addColorStop(1, '#04050D');
     gx.fillStyle = g; gx.beginPath(); gx.arc(c[0], c[1], R, 0, 6.283); gx.fill();
 
-    const tilt = 0.42, ct = Math.cos(tilt), stl = Math.sin(tilt), ca = Math.cos(st.angle), sa = Math.sin(st.angle);
+    const tilt = 0.42 + (M.sy - 0.5) * 0.35, ct = Math.cos(tilt), stl = Math.sin(tilt), ang = st.angle + st.look, ca = Math.cos(ang), sa = Math.sin(ang);
     const proj = (x, y, z) => { const x1 = x * ca + z * sa, z1 = -x * sa + z * ca, y2 = y * ct - z1 * stl, z2 = y * stl + z1 * ct; return [c[0] + R * x1, c[1] - R * y2, z2]; };
     const ow = R * 1.42, oh = R * 0.34;
     const orbitA = st.status === 'on' || st.status === 'connecting' ? 1 : 0.3;
