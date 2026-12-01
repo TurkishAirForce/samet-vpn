@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('sv', {
   setAuto: v => ipcRenderer.invoke('setAuto', v),
   checkUpdate: () => ipcRenderer.invoke('checkUpdate'),
   installUpdate: u => ipcRenderer.invoke('installUpdate', u),
+  uninstall: () => ipcRenderer.invoke('uninstall'),
   win: a => ipcRenderer.invoke('win', a),
   open: u => ipcRenderer.invoke('open', u),
   on: (ch, fn) => ipcRenderer.on(ch, (_e, d) => fn(d)),

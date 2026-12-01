@@ -119,9 +119,15 @@ function buildBypassConfig({ clashPort, secret, all }) {
     { ip_is_private: true, outbound: 'direct' },
     { process_name: SELF_PROCESSES, outbound: 'direct' },
   ];
+  // QUIC (HTTP/3 over UDP) carries the site name in a packet that can't be split, so the
+  // filter catches it and browsers hang. Refusing QUIC makes them fall back to TCP/TLS,
+  // which we can split. Voice/game UDP on other ports is untouched.
   if (all) {
+    rules.push({ protocol: 'quic', action: 'reject' });
     rules.push({ protocol: 'tls', action: 'route-options', tls_record_fragment: true });
   } else {
+    rules.push({ protocol: 'quic', domain_suffix: DISCORD_DOMAINS, action: 'reject' });
+    rules.push({ network: 'udp', port: 443, process_name: DISCORD_PROCESSES, action: 'reject' });
     rules.push({ domain_suffix: DISCORD_DOMAINS, action: 'resolve', server: 'doh' });
     rules.push({ domain_suffix: DISCORD_DOMAINS, action: 'route-options', tls_record_fragment: true });
     rules.push({ process_name: DISCORD_PROCESSES, action: 'route-options', tls_record_fragment: true });

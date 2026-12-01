@@ -13,8 +13,10 @@
 <header class="titlebar">
   <img src="icon.png" class="tlogo" alt="">
   <span class="brand">Samet<b>VPN</b></span>
+  <span id="vchip" class="vchip"></span>
   <span id="pill" class="pill off"><i></i><span>Korumasız</span></span>
   <div class="spacer"></div>
+  <button class="tb" id="gear" title="Ayarlar">⚙</button>
   <button class="tb" id="min" title="Küçült">&#x2013;</button>
   <button class="tb close" id="close" title="Kapat">&#x2715;</button>
 </header>
@@ -54,7 +56,7 @@
     <canvas id="wave"></canvas>
   </div>
 
-  <button id="connect" class="connect"><span id="cText">BAĞLAN</span></button>
+  <div class="cwrap"><i class="ring r1"></i><i class="ring r2"></i><i class="ring r3"></i><button id="connect" class="connect"><span id="cText">BAĞLAN</span></button></div>
 </main>
 
 <section id="servers" class="drawer">
@@ -64,8 +66,27 @@
     <button id="addConf" class="add pink">📄 WireGuard dosyası (.conf)</button>
     <button id="addPaste" class="add cyan">📋 Panodan yapıştır</button>
   </div>
-  <label class="toggle"><input type="checkbox" id="auto"> <span>Windows açılınca otomatik bağlan</span></label>
-  <div class="ver" id="ver"></div>
+</section>
+
+<section id="settings" class="drawer">
+  <div class="dhead"><button id="sback" class="back">‹</button><h2>Ayarlar</h2></div>
+  <div class="slist">
+    <div class="about card">
+      <img src="icon.png" class="alogo" alt="">
+      <div><b>SametVPN</b><small id="ver">Sürüm</small></div>
+    </div>
+    <div class="sec">GÜNCELLEME</div>
+    <div class="card srow">
+      <span class="si">⟳</span>
+      <span class="lt"><b>Güncellemeler</b><small id="upState">Her 3 saatte bir kendiliğinden bakar</small><div class="bar sbar hidden" id="sBarWrap"><i id="sBar"></i></div></span>
+      <button id="checkUp" class="pillbtn">Denetle</button>
+    </div>
+    <div class="sec">BAĞLANTI</div>
+    <label class="card srow toggle"><span class="si">⏻</span><span class="lt"><b>Otomatik bağlan</b><small>Windows açılınca kendiliğinden bağlanır</small></span><input type="checkbox" id="auto"></label>
+    <div class="sec">DİĞER</div>
+    <button id="site" class="card srow"><span class="si">🌐</span><span class="lt"><b>İndirme sayfası</b><small>Telefona ve arkadaşlarına paylaş</small></span><span class="chev">›</span></button>
+    <button id="uninstall" class="card srow danger"><span class="si">🗑</span><span class="lt"><b>SametVPN'i kaldır</b><small>Uygulamayı bilgisayardan siler</small></span><span class="chev">›</span></button>
+  </div>
 </section>
 
 <div id="toast" class="toast"></div>

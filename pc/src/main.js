@@ -107,31 +107,67 @@ async function connect() {
   setStatus({ status: 'connecting', error: '', exit: null, fallback: false });
   try {
     const discord = settings.mode === 'discord';
-    let p = selected();
-    if (!p && !discord) p = await ensureAuto();   // Discord mode needs no server
     if (!fs.existsSync(binPath())) throw new Error('sing-box.exe bulunamadı');
-    const mixedPort = await freePort();
-    await startCore(o => buildConfig({ link: p && p.link, mode: settings.mode, mixedPort, ...o }));
-    if (discord) { setStatus({ status: 'on', since: Date.now() }); return; }
-
-    // Make sure data really flows through the server; some networks let the
-    // handshake through but drop everything after it.
-    let x = null;
-    for (let i = 0; i < 2 && !x && core; i++) x = await Promise.race([trace(mixedPort).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))]);
-    if (!core) return;
-    if (x) {
-      setStatus({ status: 'on', since: Date.now(), exit: x });
-      p.cc = x.cc; save(); send('state', publicState());
+    if (discord) {
+      await startCore(o => buildBypassConfig({ ...o, all: false }));
+      log('discord mode on');
+      setStatus({ status: 'on', since: Date.now() });
       return;
     }
-    // Server tunnel is blocked here → switch to the server-less unblocker.
-    await restartCore(o => buildBypassConfig({ ...o, all: true }));
+    let p = selected();
+    if (!p) p = await ensureAuto();
+    // Try the server first without touching the system network: some networks let the
+    // WireGuard handshake through but drop everything after it.
+    const exit = await probeServer(p.link).catch(e => { log('probe error ' + e.message); return null; });
+    log('probe ' + (exit ? `${exit.cc} ${exit.ip}` : 'failed'));
+    if (state.status !== 'connecting') return;   // cancelled meanwhile
+    if (exit) {
+      const mixedPort = await freePort();
+      await startCore(o => buildConfig({ link: p.link, mode: 'full', mixedPort, ...o }));
+      setStatus({ status: 'on', since: Date.now(), exit });
+      p.cc = exit.cc; save(); send('state', publicState());
+      return;
+    }
+    // Server is blocked here → server-less unblocker for every site.
+    await startCore(o => buildBypassConfig({ ...o, all: true }));
     setStatus({ status: 'on', since: Date.now(), fallback: true, exit: null });
     if (Notification.isSupported()) new Notification({ title: 'SametVPN', body: 'Sunucu bu ağda engelli. Sunucusuz engel aşıcı moda geçildi — siteler açılır, hız düşmez.' }).show();
   } catch (e) {
+    log('connect error ' + (e.message || e));
     disconnect(true);
     setStatus({ status: 'error', error: e.message || String(e) });
   }
+}
+/** Runs the server config on a local proxy port only (no VPN adapter) and asks Cloudflare who we are. */
+async function probeServer(link) {
+  const mixedPort = await freePort();
+  const cfg = buildConfig({ link, mode: 'full', clashPort: 0, secret: '', mixedPort });
+  cfg.inbounds = cfg.inbounds.filter(i => i.type !== 'tun');
+  cfg.route.rules = cfg.route.rules.filter(r => r.protocol !== 'dns' && !r.process_name);
+  delete cfg.experimental;
+  const f = path.join(dataDir, 'probe.json');
+  fs.writeFileSync(f, JSON.stringify(cfg));
+  const pr = spawn(binPath(), ['run', '-c', f, '-D', dataDir], { windowsHide: true });
+  try {
+    const end = Date.now() + 6000;
+    while (!(await portOpen(mixedPort)) && Date.now() < end) await sleep(200);
+    for (let i = 0; i < 2; i++) {
+      const x = await Promise.race([trace(mixedPort).catch(() => null), sleep(6000).then(() => null)]);
+      if (x) return x;
+    }
+    return null;
+  } finally { try { pr.kill(); } catch {} }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function portOpen(port) {
+  return new Promise(res => { const s = net.connect(port, '127.0.0.1', () => { s.destroy(); res(true); }); s.on('error', () => res(false)); });
+}
+const logFile = path.join(dataDir, 'sametvpn.log');
+function log(msg) {
+  try {
+    if (fs.existsSync(logFile) && fs.statSync(logFile).size > 512 * 1024) fs.renameSync(logFile, logFile + '.old');
+    fs.appendFileSync(logFile, `${new Date().toISOString()} ${msg}\n`);
+  } catch {}
 }
 async function startCore(make) {
   const clashPort = await freePort();
@@ -143,6 +179,7 @@ async function startCore(make) {
   core = proc;
   proc.stderr.on('data', d => { errText = (errText + d.toString()).slice(-2000); });
   proc.on('exit', code => {
+    log('core exit ' + code + ' ' + (errText.match(/(FATAL|ERROR)[^\n]*/g) || []).slice(-3).join(' | '));
     if (core !== proc) return;          // replaced on purpose
     core = null; stopTraffic();
     if (state.status !== 'off') {
@@ -154,11 +191,6 @@ async function startCore(make) {
   if (!ok) throw new Error(errText.match(/FATAL[^\n]*/)?.[0] || 'Çekirdek başlamadı (yönetici izni gerekli olabilir)');
   stopTraffic();
   startTraffic(clashPort, secret);
-}
-async function restartCore(make) {
-  const old = core; core = null; stopTraffic();
-  if (old) { try { old.kill(); } catch {} await new Promise(r => setTimeout(r, 800)); }
-  await startCore(make);
 }
 function disconnect(silent) {
   stopTraffic();
@@ -347,5 +379,16 @@ ipcMain.handle('remove', (_e, id) => { settings.profiles = settings.profiles.fil
 ipcMain.handle('setAuto', (_e, v) => { settings.autoConnect = !!v; save(); app.setLoginItemSettings({ openAtLogin: !!v }); send('state', publicState()); });
 ipcMain.handle('checkUpdate', () => checkUpdate().catch(() => null));
 ipcMain.handle('installUpdate', (_e, u) => installUpdate(u));
+ipcMain.handle('uninstall', async () => {
+  const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Kaldır', 'Vazgeç'], defaultId: 1, cancelId: 1,
+    title: 'SametVPN', message: 'SametVPN bilgisayardan kaldırılsın mı?', detail: 'Bağlantı kesilir ve uygulama silinir. Konumların ve ayarların saklanır; yeniden kurarsan geri gelir.' });
+  if (r.response !== 0) return false;
+  const un = path.join(path.dirname(process.execPath), 'Uninstall SametVPN.exe');
+  if (!fs.existsSync(un)) { dialog.showMessageBox(win, { type: 'info', message: 'Kaldırıcı bulunamadı. Windows Ayarlar → Uygulamalar → SametVPN → Kaldır yolunu kullan.' }); return false; }
+  disconnect(true);
+  spawn(un, [], { detached: true, stdio: 'ignore' }).unref();
+  quitting = true; app.quit();
+  return true;
+});
 ipcMain.handle('win', (_e, a) => { if (a === 'min') win.minimize(); else win.close(); });
 ipcMain.handle('open', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });

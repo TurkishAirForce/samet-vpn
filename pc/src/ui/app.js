@@ -12,7 +12,7 @@ if (!window.sv) {
     disconnect: async () => { clearInterval(tm); s.status = 'off'; s.exit = null; emit('state', s); },
     setMode: async m => { s.mode = m; emit('state', s); }, select: async id => { s.selected = id; emit('state', s); },
     addAuto: async () => 1, addText: async () => 0, addFiles: async () => 0, remove: async () => {}, setAuto: async () => {},
-    checkUpdate: async () => null, installUpdate: async () => {}, win: async () => {}, open: async () => {},
+    checkUpdate: async () => new Promise(r => setTimeout(() => r(null), 900)), installUpdate: async () => {}, uninstall: async () => {}, win: async () => {}, open: async () => {},
   };
 }
 
@@ -61,9 +61,10 @@ function render() {
   }
 
   $('speed').classList.toggle('hidden', st !== 'on');
-  const c = $('connect'); c.className = 'connect ' + st;
+  const c = $('connect'); c.className = 'connect ' + st; c.parentElement.classList.remove('off', 'on', 'connecting', 'error'); c.parentElement.classList.add(st);
+  $('vchip').textContent = 'v' + S.version;
   $('cText').textContent = { on: 'BAĞLANTIYI KES', connecting: 'BAĞLANIYOR', error: 'TEKRAR DENE', off: 'BAĞLAN' }[st];
-  $('auto').checked = !!S.autoConnect; $('ver').textContent = 'SametVPN ' + S.version + ' · Windows';
+  $('auto').checked = !!S.autoConnect; $('ver').textContent = 'Sürüm ' + S.version + ' · Windows';
   renderList();
 }
 
@@ -137,7 +138,7 @@ function closeDrawer() { $('servers').classList.remove('open'); }
   S = await sv.state(); render(); animate();
   sv.on('state', s => { const was = S.status; S = s; if (s.status === 'on' && was !== 'on') { tot.down = tot.up = 0; hist.down.fill(0); hist.up.fill(0); } render(); });
   sv.on('traffic', t => { target = t; tot.down += t.down; tot.up += t.up; hist.down.push(t.down); hist.down.shift(); hist.up.push(t.up); hist.up.shift(); drawWave(); });
-  sv.on('updateProgress', p => { $('upBar').style.width = (p * 100) + '%'; });
+  sv.on('updateProgress', p => { $('upBar').style.width = $('sBar').style.width = (p * 100) + '%'; $('upState').textContent = 'İndiriliyor… %' + Math.round(p * 100); });
   $('connect').onclick = () => (S.status === 'on' || S.status === 'connecting') ? sv.disconnect() : sv.connect();
   $('globe').onclick = $('connect').onclick;
   document.querySelectorAll('.mode').forEach(b => b.onclick = () => sv.setMode(b.dataset.mode));
@@ -146,7 +147,26 @@ function closeDrawer() { $('servers').classList.remove('open'); }
   $('addConf').onclick = async () => { const n = await sv.addFiles(); if (n) toast(n + ' konum eklendi'); };
   $('addPaste').onclick = async () => { let t = ''; try { t = await navigator.clipboard.readText(); } catch {} const n = await sv.addText(t); toast(n ? n + ' konum eklendi' : 'Panoda geçerli bağlantı yok'); };
   $('auto').onchange = e => sv.setAuto(e.target.checked);
-  const showUpdate = u => { if (!u) return; $('upText').textContent = u.version + ' — güncellemek için tıkla'; $('update').classList.remove('hidden'); $('update').onclick = () => { $('upText').textContent = 'İndiriliyor…'; sv.installUpdate(u); }; };
+  $('gear').onclick = () => $('settings').classList.add('open'); $('sback').onclick = () => $('settings').classList.remove('open');
+  $('site').onclick = () => sv.open('https://turkishairforce.github.io/samet-vpn/');
+  $('uninstall').onclick = () => sv.uninstall();
+  const install = u => { $('upState').textContent = 'İndiriliyor…'; $('sBarWrap').classList.remove('hidden'); $('checkUp').classList.add('busy'); $('upText').textContent = 'İndiriliyor…'; sv.installUpdate(u); };
+  $('checkUp').onclick = async () => {
+    const b = $('checkUp'); b.classList.add('busy'); b.innerHTML = '<span class="spin">⟳</span>'; $('upState').textContent = 'Denetleniyor…';
+    const u = await sv.checkUpdate().catch(() => null);
+    b.classList.remove('busy');
+    if (u) { $('upState').textContent = 'Yeni sürüm hazır: ' + u.version; b.textContent = 'Güncelle'; b.onclick = () => install(u); showUpdate(u); }
+    else { $('upState').textContent = 'En güncel sürümdesin ✓'; b.textContent = 'Denetle'; }
+  };
+  // entrance + click ripples
+  ['.status', '.modes', '#loc', '.cwrap'].forEach((q, i) => { const e = document.querySelector(q); e.classList.add('enter'); e.style.animationDelay = (120 + i * 90) + 'ms'; });
+  document.addEventListener('pointerdown', e => {
+    const t = e.target.closest('.connect, .mode, .loc, .add, .srow, .pillbtn, .row'); if (!t) return;
+    const r = t.getBoundingClientRect(), s = Math.max(r.width, r.height) * 2.2, d = document.createElement('span');
+    d.className = 'rip'; d.style.cssText = `width:${s}px;height:${s}px;left:${e.clientX - r.left - s / 2}px;top:${e.clientY - r.top - s / 2}px`;
+    t.appendChild(d); setTimeout(() => d.remove(), 650);
+  });
+  function showUpdate(u) { if (!u) return; $('upText').textContent = u.version + ' — güncellemek için tıkla'; $('update').classList.remove('hidden'); $('update').onclick = () => install(u); $('upState').textContent = 'Yeni sürüm hazır: ' + u.version; $('checkUp').textContent = 'Güncelle'; $('checkUp').onclick = () => install(u); }
   sv.on('updateAvailable', showUpdate);
   showUpdate(await sv.checkUpdate());
 })();
