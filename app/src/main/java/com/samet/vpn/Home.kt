@@ -118,6 +118,7 @@ fun HomeScreen(openLocations: () -> Unit) {
     val sel = profiles.firstOrNull { it.id == selId } ?: profiles.firstOrNull()
     var rel by remember { mutableStateOf<Updater.Rel?>(null) }
     var preparing by remember { mutableStateOf(false) }
+    var confetti by remember { mutableLongStateOf(0L) }
 
     val vpnPerm = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) SametVpnService.start(ctx)
@@ -167,9 +168,23 @@ fun HomeScreen(openLocations: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            var taps by remember { mutableStateOf(0) }
+            var lastTap by remember { mutableLongStateOf(0L) }
             Text(
                 "SametVPN",
                 style = TextStyle(brush = Brush.horizontalGradient(listOf(Mint, Cyan, Violet)), fontSize = 26.sp, fontWeight = FontWeight.Black),
+                modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {
+                    val now = System.currentTimeMillis()
+                    taps = if (now - lastTap < 700) taps + 1 else 1
+                    lastTap = now
+                    if (taps >= 7) {
+                        taps = 0
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        Egg.summon.value = now
+                        confetti = now
+                        Toast.makeText(ctx, "🛸 Gizli misafir geldi! SametVPN seni uzaydan da korur.", Toast.LENGTH_LONG).show()
+                    }
+                },
             )
             Spacer(Modifier.weight(1f))
             StatusPill(status)
@@ -205,6 +220,29 @@ fun HomeScreen(openLocations: () -> Unit) {
         }
         ConnectPill(status) { toggle() }
         Spacer(Modifier.height(100.dp))
+    }
+    if (confetti > 0) Confetti(confetti)
+}
+
+/** Confetti burst for the easter egg. */
+@Composable
+fun Confetti(key: Long) {
+    val k = remember(key) { Animatable(0f) }
+    val bits = remember(key) {
+        List(90) { floatArrayOf(kotlin.random.Random.nextFloat(), -kotlin.random.Random.nextFloat() * 0.4f, kotlin.random.Random.nextFloat() * 6.28f, 0.6f + kotlin.random.Random.nextFloat(), kotlin.random.Random.nextFloat()) }
+    }
+    LaunchedEffect(key) { k.animateTo(1f, tween(3200, easing = LinearEasing)) }
+    if (k.value >= 1f) return
+    val colors = listOf(Mint, Cyan, Violet, Pink, Amber, Color.White)
+    Canvas(Modifier.fillMaxSize()) {
+        bits.forEachIndexed { i, b ->
+            val t = k.value
+            val x = b[0] * size.width + sin(t * 8f + b[2]) * 18.dp.toPx()
+            val y = (b[1] + t * 1.5f * b[3]) * size.height
+            rotate(t * 720f * b[3] + b[2] * 57f, Offset(x, y)) {
+                drawRect(colors[i % colors.size].copy(alpha = (1f - t * t)), Offset(x - 4.dp.toPx(), y - 2.dp.toPx()), Size(8.dp.toPx(), 4.dp.toPx() * (0.5f + b[4])))
+            }
+        }
     }
 }
 

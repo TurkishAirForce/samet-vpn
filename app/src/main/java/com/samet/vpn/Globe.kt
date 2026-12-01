@@ -22,6 +22,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
+import kotlin.random.Random
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -38,6 +42,11 @@ import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+/** Easter egg trigger shared between the title and the globe. */
+object Egg {
+    val summon = kotlinx.coroutines.flow.MutableStateFlow(0L)
+}
 
 /** Rough centre (lat, lon) of countries, for pins on the globe. */
 object Geo {
@@ -90,15 +99,33 @@ fun Globe(status: VStatus, serverCc: String?, modifier: Modifier, onClick: () ->
     // Spin with smoothly changing speed (rad/s).
     val speed by animateFloatAsState(if (connecting) 1.6f else if (on) 0.16f else 0.3f, tween(1400, easing = FastOutSlowInEasing), label = "sp")
     var angle by remember { mutableFloatStateOf(-0.6f) }
+    var clock by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         var last = 0L
         while (true) {
             withFrameNanos { t ->
-                if (last != 0L) angle += speed * ((t - last) / 1_000_000_000f)
+                if (last != 0L) {
+                    val dt = (t - last) / 1_000_000_000f
+                    angle += speed * dt; clock += dt
+                }
                 last = t
             }
         }
     }
+
+    // Easter eggs: now and then a comet or a little UFO visits the globe.
+    // Tapping the SametVPN title 7 times summons the UFO right away.
+    var eggType by remember { mutableIntStateOf(-1) }
+    var eggStart by remember { mutableFloatStateOf(0f) }
+    val summon by Egg.summon.collectAsState()
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(Random.nextLong(25_000, 70_000))
+            eggType = if (Random.nextFloat() < 0.3f) 1 else 0
+            eggStart = clock
+        }
+    }
+    LaunchedEffect(summon) { if (summon > 0) { eggType = 1; eggStart = clock } }
 
     val inf = rememberInfiniteTransition(label = "globe")
     val pulse by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(2000, easing = LinearEasing)), label = "pulse")
@@ -177,11 +204,79 @@ fun Globe(status: VStatus, serverCc: String?, modifier: Modifier, onClick: () ->
                 r, c, style = Stroke(2f * density))
         }
 
-        // Home pin (Türkiye)
+        // Home pin (Türkiye): a floating map marker with a light beam and ripples on the surface.
         val hp = proj(home[0], home[1], home[2])
-        if (hp.third > 0f) {
-            drawCircle(Color.White.copy(alpha = (1f - pulse) * 0.5f), (4f + pulse * 14f) * density, Offset(hp.first, hp.second), style = Stroke(1.5f * density))
-            drawCircle(Color.White, 3.5f * density, Offset(hp.first, hp.second))
+        if (hp.third > 0.02f) {
+            val face = hp.third.coerceIn(0f, 1f)
+            val o = Offset(hp.first, hp.second)
+            val dp = density
+            // ripples lying flat on the globe
+            for (k in 0 until 3) {
+                val t = (pulse + k / 3f) % 1f
+                val rw = (5f + t * 26f) * dp; val rh = rw * (0.25f + 0.3f * face)
+                drawOval(c1.copy(alpha = (1f - t) * 0.65f * face), Offset(o.x - rw, o.y - rh), Size(rw * 2, rh * 2), style = Stroke(1.6f * dp))
+            }
+            drawOval(Color.Black.copy(alpha = 0.35f * face), Offset(o.x - 6f * dp, o.y - 2f * dp), Size(12f * dp, 4f * dp))
+            val bob = sin(clock * 3f) * 2.5f * dp
+            val head = Offset(o.x, o.y - (19f * dp) + bob)
+            // light beam from the ground
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, c1.copy(alpha = 0.45f * face)), head.y, o.y),
+                Offset(o.x - 1.2f * dp, head.y), Size(2.4f * dp, o.y - head.y))
+            // glow
+            drawCircle(Brush.radialGradient(listOf(c1.copy(alpha = 0.55f * face), Color.Transparent), head, 22f * dp), 22f * dp, head)
+            // teardrop marker
+            val r = 7.5f * dp
+            val tip = Offset(o.x, o.y - 3f * dp + bob * 0.4f)
+            val pin = Path().apply {
+                moveTo(tip.x, tip.y)
+                cubicTo(tip.x - r * 0.35f, tip.y - r * 0.9f, head.x - r * 1.05f, head.y + r * 0.75f, head.x - r, head.y)
+                arcTo(androidx.compose.ui.geometry.Rect(head, r), 180f, 180f, false)
+                cubicTo(head.x + r * 1.05f, head.y + r * 0.75f, tip.x + r * 0.35f, tip.y - r * 0.9f, tip.x, tip.y)
+                close()
+            }
+            drawPath(pin, Brush.linearGradient(listOf(Color.White, c1, c2), Offset(head.x - r, head.y - r), Offset(tip.x + r, tip.y)), alpha = face)
+            drawCircle(Color(0xFF0A1027).copy(alpha = face), r * 0.42f, head)
+            drawCircle(Color.White.copy(alpha = face), r * 0.22f, head)
+        }
+
+        // Easter eggs
+        val e = clock - eggStart
+        if (eggType == 0 && e in 0f..3f) {
+            // comet across the sky
+            val k = e / 3f
+            val p0 = Offset(-r * 0.2f, c.y - r * 1.3f); val p1 = Offset(size.width + r * 0.2f, c.y + r * 0.6f)
+            val head = Offset(p0.x + (p1.x - p0.x) * k, p0.y + (p1.y - p0.y) * k)
+            val dir = Offset(p1.x - p0.x, p1.y - p0.y) / kotlin.math.hypot(p1.x - p0.x, p1.y - p0.y)
+            val tail = head - dir * (90f * density)
+            drawLine(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.9f)), tail, head), tail, head, 3f * density, cap = StrokeCap.Round)
+            drawCircle(Brush.radialGradient(listOf(Color.White, c1.copy(alpha = 0f)), head, 8f * density), 8f * density, head)
+        }
+        if (eggType == 1 && e in 0f..6f) {
+            // a tiny UFO flies in, beams the globe, and zips away
+            val dp = density
+            val hoverY = c.y - r * 1.25f
+            val x = when {
+                e < 1.6f -> -40f * dp + (c.x + 40f * dp) * FastOutSlowInEasing.transform(e / 1.6f)
+                e < 4.2f -> c.x + sin((e - 1.6f) * 3f) * 6f * dp
+                else -> c.x + (size.width + 60f * dp - c.x) * ((e - 4.2f) / 1.8f).let { it * it }
+            }
+            val y = hoverY + sin(clock * 4f) * 3f * dp - (if (e > 4.2f) (e - 4.2f) * 40f * dp else 0f)
+            if (e in 1.8f..4.0f) {
+                val ba = (minOf(e - 1.8f, 4.0f - e) * 3f).coerceIn(0f, 1f)
+                val beam = Path().apply {
+                    moveTo(x - 6f * dp, y + 6f * dp); lineTo(x + 6f * dp, y + 6f * dp)
+                    lineTo(x + 26f * dp, c.y - r * 0.55f); lineTo(x - 26f * dp, c.y - r * 0.55f); close()
+                }
+                drawPath(beam, Brush.verticalGradient(listOf(Color(0xFFB4FFE4).copy(alpha = 0.55f * ba), Color.Transparent), y, c.y - r * 0.5f))
+            }
+            drawOval(Brush.linearGradient(listOf(Color(0xFFCFD6F5), Color(0xFF6B7398)), Offset(x, y - 6f * dp), Offset(x, y + 6f * dp)),
+                Offset(x - 22f * dp, y - 5f * dp), Size(44f * dp, 11f * dp))
+            drawArc(Brush.radialGradient(listOf(Color(0xFFB4FFE4), Color(0xFF34F5B5).copy(alpha = 0.6f)), Offset(x, y - 6f * dp), 12f * dp),
+                180f, 180f, true, Offset(x - 11f * dp, y - 15f * dp), Size(22f * dp, 20f * dp))
+            for (i in 0 until 5) {
+                val on = ((clock * 6f).toInt() + i) % 5 == 0
+                drawCircle(if (on) Color(0xFFFFE08A) else Color(0xFFFF9F1C).copy(alpha = 0.6f), 1.8f * dp, Offset(x - 14f * dp + i * 7f * dp, y + 1.5f * dp))
+            }
         }
 
         // Connection arc to the server
