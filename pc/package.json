@@ -1,0 +1,40 @@
+{
+  "name": "sametvpn",
+  "productName": "SametVPN",
+  "version": "1.7.0",
+  "description": "SametVPN for Windows",
+  "author": "Samet",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "icon": "node build-icon.js",
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8",
+    "sharp": "0.33.5"
+  },
+  "build": {
+    "appId": "com.samet.vpn",
+    "productName": "SametVPN",
+    "files": ["src/**/*"],
+    "extraResources": [{ "from": "bin", "to": "bin" }],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png",
+      "requestedExecutionLevel": "requireAdministrator",
+      "artifactName": "SametVPN-Setup.exe",
+      "executableName": "SametVPN"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "SametVPN",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

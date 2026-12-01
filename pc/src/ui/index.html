@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>SametVPN</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="bg"></canvas>
+
+<header class="titlebar">
+  <img src="icon.png" class="tlogo" alt="">
+  <span class="brand">Samet<b>VPN</b></span>
+  <span id="pill" class="pill off"><i></i><span>Korumasız</span></span>
+  <div class="spacer"></div>
+  <button class="tb" id="min" title="Küçült">&#x2013;</button>
+  <button class="tb close" id="close" title="Kapat">&#x2715;</button>
+</header>
+
+<main id="home" class="view active">
+  <div id="update" class="update hidden"><b>Yeni sürüm</b> <span id="upText"></span><div class="bar"><i id="upBar"></i></div></div>
+
+  <div class="globeWrap"><canvas id="globe"></canvas></div>
+
+  <div class="status">
+    <h1 id="title">Bağlı değil</h1>
+    <div id="sub" class="sub">Korunmak için bağlan</div>
+  </div>
+
+  <div class="modes">
+    <button class="mode" data-mode="discord">
+      <span class="mi">🎮</span>
+      <span><b>Discord modu</b><small>Sadece Discord tünelden · oyun pingi etkilenmez</small></span>
+    </button>
+    <button class="mode" data-mode="full">
+      <span class="mi">🛡️</span>
+      <span><b>Tam koruma</b><small>Bütün trafik şifreli tünelden</small></span>
+    </button>
+  </div>
+
+  <button id="loc" class="card loc">
+    <span id="flag" class="flag">⚡</span>
+    <span class="lt"><b id="locName">Otomatik · En yakın</b><small id="locSub">Cloudflare ağı</small></span>
+    <span class="chev">›</span>
+  </button>
+
+  <div id="speed" class="card speed hidden">
+    <div class="gauges">
+      <div class="gauge"><canvas id="gDown"></canvas><div class="gv"><b id="vDown">0</b><small id="uDown">B/s</small></div><div class="gl down">↓ İndirme <em id="tDown"></em></div></div>
+      <div class="gauge"><canvas id="gUp"></canvas><div class="gv"><b id="vUp">0</b><small id="uUp">B/s</small></div><div class="gl up">↑ Yükleme <em id="tUp"></em></div></div>
+    </div>
+    <canvas id="wave"></canvas>
+  </div>
+
+  <button id="connect" class="connect"><span id="cText">BAĞLAN</span></button>
+</main>
+
+<section id="servers" class="drawer">
+  <div class="dhead"><button id="back" class="back">‹</button><h2>Konumlar</h2></div>
+  <div id="list" class="list"></div>
+  <div class="adds">
+    <button id="addConf" class="add pink">📄 WireGuard dosyası (.conf)</button>
+    <button id="addPaste" class="add cyan">📋 Panodan yapıştır</button>
+  </div>
+  <label class="toggle"><input type="checkbox" id="auto"> <span>Windows açılınca otomatik bağlan</span></label>
+  <div class="ver" id="ver"></div>
+</section>
+
+<div id="toast" class="toast"></div>
+<script src="globe.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

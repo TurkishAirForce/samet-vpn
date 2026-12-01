@@ -17,6 +17,7 @@ class SametVpnService : VpnService() {
 
     companion object {
         const val ACTION_STOP = "com.samet.vpn.STOP"
+        val DISCORD_PACKAGES = listOf("com.discord", "com.discord.ptb", "com.discord.canary")
         private const val MTU = 1500
         private const val NID = 1
 
@@ -72,8 +73,14 @@ class SametVpnService : VpnService() {
                 .addRoute("::", 0)
                 .addDnsServer("1.1.1.1")
                 .addDnsServer("8.8.8.8")
-            b.addDisallowedApplication(packageName)
-            Prefs.excluded.value.forEach { runCatching { b.addDisallowedApplication(it) } }
+            if (Prefs.appMode.value == "discord") {
+                // Only Discord goes through the tunnel; games keep their normal, direct route.
+                val found = DISCORD_PACKAGES.count { runCatching { b.addAllowedApplication(it) }.isSuccess }
+                if (found == 0) return fail("Discord yüklü değil")
+            } else {
+                b.addDisallowedApplication(packageName)
+                Prefs.excluded.value.forEach { runCatching { b.addDisallowedApplication(it) } }
+            }
             if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
             b.setConfigureIntent(
                 PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

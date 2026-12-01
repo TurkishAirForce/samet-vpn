@@ -9,3 +9,7 @@ imza/
 *.p12
 *.jks
 *.keystore
+pc/node_modules/
+pc/dist/
+pc/bin/
+.claude/

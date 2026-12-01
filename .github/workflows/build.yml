@@ -53,7 +53,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SametVPN-${{ env.VNAME }}
+          name: SametVPN-android-${{ env.VNAME }}
           path: SametVPN.apk
 
       - name: Release
@@ -61,20 +61,72 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" SametVPN.apk --title "SametVPN $VNAME" --notes "SametVPN $VNAME"
+          gh release create "$GITHUB_REF_NAME" SametVPN.apk --title "SametVPN $VNAME" --notes "SametVPN $VNAME · Android + Windows"
 
-      - name: Notify phone
+  windows:
+    needs: apk
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: pc
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.0.${{ github.run_number }}"; fi
+          echo "VNAME=$V" >> "$GITHUB_ENV"
+
+      - name: Install
+        run: |
+          npm install --no-audit --no-fund
+          npm version "$VNAME" --no-git-tag-version --allow-same-version
+          node build-icon.js
+
+      - name: Download sing-box
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.14.7 -R SagerNet/sing-box -p "*windows-amd64.zip" -D "$RUNNER_TEMP"
+          mkdir -p bin
+          unzip -o -j "$RUNNER_TEMP"/sing-box-*-windows-amd64.zip -d bin
+          ls -la bin
+
+      - name: Build installer
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SametVPN-windows-${{ env.VNAME }}
+          path: pc/dist/SametVPN-Setup.exe
+
+      - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
-          NTFY: ${{ secrets.NTFY_TOPIC }}
-        run: |
-          curl -s -H "Title: SametVPN $VNAME hazir" -H "Tags: white_check_mark" \
-            -H "Click: https://turkishairforce.github.io/samet-vpn/" \
-            -d "Yeni surum yayinda. Uygulama kendisi de haber verecek." "https://ntfy.sh/$NTFY" > /dev/null
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/SametVPN-Setup.exe --clobber
 
-      - name: Notify failure
-        if: failure()
+  notify:
+    needs: [apk, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify phone
         env:
           NTFY: ${{ secrets.NTFY_TOPIC }}
+          OK: ${{ needs.apk.result == 'success' && needs.windows.result == 'success' }}
+          TAG: ${{ github.ref_name }}
         run: |
-          curl -s -H "Title: SametVPN derleme hatasi" -H "Tags: x" -d "Derleme basarisiz, duzeltiliyor." "https://ntfy.sh/$NTFY" > /dev/null
+          if [[ "$GITHUB_REF" != refs/tags/v* && "$OK" == "true" ]]; then exit 0; fi
+          if [[ "$OK" == "true" ]]; then
+            curl -s -H "Title: SametVPN ${TAG#v} hazir" -H "Tags: white_check_mark" \
+              -H "Click: https://turkishairforce.github.io/samet-vpn/" \
+              -d "Android ve Windows surumleri yayinda." "https://ntfy.sh/$NTFY" > /dev/null
+          else
+            curl -s -H "Title: SametVPN derleme hatasi" -H "Tags: x" -d "Derleme basarisiz, duzeltiliyor." "https://ntfy.sh/$NTFY" > /dev/null
+          fi

@@ -502,6 +502,25 @@ fun SettingRow(icon: ImageVector, title: String, sub: String, modifier: Modifier
 }
 
 @Composable
+fun ModeCard(emoji: String, title: String, sub: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val sc by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.45f), label = "mc")
+    val border by animateColorAsState(if (selected) Mint else GlassLine, tween(350), label = "mb")
+    Column(
+        modifier.graphicsLayer { scaleX = sc; scaleY = sc }.clip(RoundedCornerShape(20.dp))
+            .background(if (selected) Brush.linearGradient(listOf(Mint.copy(alpha = 0.2f), Cyan.copy(alpha = 0.06f))) else Brush.linearGradient(listOf(Glass, Glass)))
+            .border(1.5.dp, border, RoundedCornerShape(20.dp))
+            .clickable(interaction, indication = null, onClick = onClick).padding(14.dp),
+    ) {
+        Text(emoji, fontSize = 24.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(title, color = TextMain, fontWeight = FontWeight.Bold)
+        Text(sub, color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
 fun SettingsScreen(onApps: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -519,6 +538,22 @@ fun SettingsScreen(onApps: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { Header("Ayarlar", "SametVPN'i kendine göre ayarla") }
+        item { SectionLabel("Mod") }
+        item {
+            val m by Prefs.appMode.collectAsState()
+            fun pick(v: String) {
+                if (v == m) return
+                Prefs.setAppMode(v)
+                if (VpnState.status.value is VStatus.On) {
+                    SametVpnService.stop(ctx)
+                    scope.launch { delay(800); SametVpnService.start(ctx) }
+                }
+            }
+            Row(Modifier.fillMaxWidth().enter(0), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ModeCard("🎮", "Discord modu", "Sadece Discord tünelden · oyun pingi etkilenmez", m == "discord", Modifier.weight(1f)) { pick("discord") }
+                ModeCard("🛡️", "Tam koruma", "Bütün uygulamalar tünelden", m == "all", Modifier.weight(1f)) { pick("all") }
+            }
+        }
         item { SectionLabel("Bağlantı") }
         item {
             SettingRow(Icons.Rounded.PowerSettingsNew, "Otomatik bağlan", "Telefon açılınca kendiliğinden bağlansın", Modifier.enter(0), onClick = {

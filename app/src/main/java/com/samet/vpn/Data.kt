@@ -71,6 +71,7 @@ object Prefs {
         profiles.value = readProfiles()
         selectedId.value = sp.getString("sel", null)
         excluded.value = sp.getStringSet("excluded", emptySet())!!.toSet()
+        loadAppMode()
         countries.value = try {
             val o = JSONObject(sp.getString("countries", "{}")!!)
             o.keys().asSequence().associateWith { o.getString(it) }
@@ -120,6 +121,11 @@ object Prefs {
     var subs: List<String>
         get() = sp.getString("subs", "")!!.split('\n').filter { it.isNotBlank() }
         set(v) { sp.edit().putString("subs", v.joinToString("\n")).apply() }
+
+    /** "all" = every app through the tunnel, "discord" = only Discord (games and the rest stay direct). */
+    val appMode = MutableStateFlow("all")
+    fun setAppMode(m: String) { appMode.value = m; sp.edit().putString("appMode", m).apply() }
+    fun loadAppMode() { appMode.value = sp.getString("appMode", "all")!! }
 
     var lastVersion: String
         get() = sp.getString("lastVersion", "")!!
