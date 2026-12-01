@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -173,6 +174,12 @@ fun LocationsScreen(onPicked: () -> Unit) {
         pings[p.id] = -3L
         scope.launch { pings[p.id] = withContext(Dispatchers.IO) { Core.ping(p) } }
     }
+    LaunchedEffect(Unit) { profiles.forEach { ping(it) } }
+    var query by remember { mutableStateOf("") }
+    val shown = mine
+        .map { it to countries[it.id] }
+        .filter { (p, cc) -> query.isBlank() || p.name.contains(query, true) || countryName(cc).contains(query, true) }
+        .sortedBy { (p, cc) -> countryName(cc).ifBlank { "~" + p.name } }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -181,30 +188,41 @@ fun LocationsScreen(onPicked: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { Header("Konumlar", "Nereden bağlanacağını seç") }
-            item { SectionLabel("Hızlı") }
+            item {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth().enter(0),
+                    placeholder = { Text("Ülke ara") }, leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Muted) }, singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Mint, unfocusedBorderColor = GlassLine,
+                        focusedContainerColor = Glass, unfocusedContainerColor = Glass,
+                    ),
+                )
+            }
             item {
                 LocationRow(
-                    flag = "⚡", title = AUTO_NAME, sub = "Cloudflare ağı · en hızlı rota",
+                    flag = "⚡", title = "Akıllı konum", sub = "En hızlı sunucu · otomatik",
                     selected = auto != null && auto.id == curId, ping = auto?.let { pings[it.id] },
-                    onPing = auto?.let { { ping(it) } }, onDelete = null, modifier = Modifier.enter(0),
+                    onDelete = null, modifier = Modifier.enter(1), accent = true,
                 ) { chooseAuto() }
             }
-            item { SectionLabel("Sunucularım") }
-            if (mine.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().enter(1).glass(24.dp).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            item { SectionLabel("Tüm konumlar") }
+            if (shown.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().enter(2).glass(24.dp).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("🌍", fontSize = 40.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("Başka bir ülkeden çıkmak için", color = TextMain, fontWeight = FontWeight.Bold)
-                    Text("o ülkedeki kendi sunucunu ekle. Sağ alttaki + ile QR okut ya da bağlantı yapıştır.",
-                        color = Muted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(if (query.isBlank()) "Henüz ülke eklenmedi" else "Sonuç yok", color = TextMain, fontWeight = FontWeight.Bold)
+                    if (query.isBlank()) Text(
+                        "Her ülke gerçek bir sunucu demek. + ile WireGuard dosyası (.conf), QR ya da bağlantı ekle; ülke burada bayrağıyla listelenir.",
+                        color = Muted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
                 }
             }
-            itemsIndexed(mine, key = { _, p -> p.id }) { i, p ->
-                val cc = countries[p.id]
+            itemsIndexed(shown, key = { _, it -> it.first.id }) { i, (p, cc) ->
                 LocationRow(
-                    flag = flagOf(cc), title = p.name,
-                    sub = listOfNotNull(countryName(cc).ifBlank { null }, XrayConfig.parse(p.link)?.label).joinToString(" · "),
-                    selected = p.id == curId, ping = pings[p.id], onPing = { ping(p) }, onDelete = { toDelete = p },
+                    flag = flagOf(cc), title = countryName(cc).ifBlank { p.name },
+                    sub = if (cc != null) p.name else (XrayConfig.parse(p.link)?.label ?: ""),
+                    selected = p.id == curId, ping = pings[p.id], onDelete = { toDelete = p },
                     modifier = Modifier.enter(i + 2),
                 ) { choose(p) }
             }
@@ -232,9 +250,44 @@ fun LocationsScreen(onPicked: () -> Unit) {
 }
 
 @Composable
+fun PingBars(ping: Long?) {
+    val level = when {
+        ping == null || ping == -2L || ping == -3L -> -1
+        ping < 0 -> 0
+        ping < 120 -> 4
+        ping < 250 -> 3
+        ping < 450 -> 2
+        else -> 1
+    }
+    val col = when (level) { 4, 3 -> Mint; 2 -> Amber; 0, 1 -> Red; else -> Muted }
+    val inf = rememberInfiniteTransition(label = "pb")
+    val scan by inf.animateFloat(0f, 4f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "scan")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            when { level == -1 -> "…"; level == 0 -> "yok"; else -> "$ping ms" },
+            color = col, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.width(8.dp))
+        androidx.compose.foundation.Canvas(Modifier.size(22.dp, 16.dp)) {
+            val bw = size.width / 6.5f
+            for (i in 0 until 4) {
+                val h = size.height * (0.3f + i * 0.233f)
+                val lit = if (level == -1) (scan.toInt() == i) else i < level
+                drawRoundRect(
+                    if (lit) col else Muted.copy(alpha = 0.25f),
+                    topLeft = androidx.compose.ui.geometry.Offset(i * bw * 1.8f, size.height - h),
+                    size = androidx.compose.ui.geometry.Size(bw, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(bw / 2),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun LocationRow(
     flag: String, title: String, sub: String, selected: Boolean, ping: Long?,
-    onPing: (() -> Unit)?, onDelete: (() -> Unit)?, modifier: Modifier, onClick: () -> Unit,
+    onDelete: (() -> Unit)?, modifier: Modifier, accent: Boolean = false, onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -250,15 +303,20 @@ fun LocationRow(
             .clickable(interaction, indication = null, onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .background(if (accent) Brush.linearGradient(listOf(Mint.copy(alpha = 0.35f), Cyan.copy(alpha = 0.2f))) else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.04f)))),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(flag, fontSize = 24.sp)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = TextMain, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub.isNotBlank()) Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (onPing != null) PingChip(ping ?: -2L, onPing)
+        PingBars(ping)
+        Spacer(Modifier.width(8.dp))
         AnimatedVisibility(selected, enter = scaleIn(spring(dampingRatio = 0.4f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
             Box(Modifier.size(26.dp).clip(CircleShape).background(Mint), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Check, null, tint = Bg, modifier = Modifier.size(18.dp))
@@ -304,6 +362,27 @@ fun AddSheet(open: Boolean, onClose: () -> Unit) {
         }
     }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { addInput(it) } }
+    val files = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val n = withContext(Dispatchers.IO) {
+                uris.sumOf { uri ->
+                    try {
+                        var name = "WireGuard"
+                        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) name = c.getString(0) ?: name
+                        }
+                        val text = ctx.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
+                        if (text.contains("[Interface]", true)) Repo.addConf(text, name) else Repo.add(text).coerceAtLeast(0)
+                    } catch (e: Exception) { 0 }
+                }
+            }
+            busy = false
+            Toast.makeText(ctx, if (n > 0) "$n konum eklendi" else "Dosya okunamadı", Toast.LENGTH_SHORT).show()
+            if (n > 0) onClose()
+        }
+    }
 
     AnimatedVisibility(open, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
@@ -327,10 +406,13 @@ fun AddSheet(open: Boolean, onClose: () -> Unit) {
                 SheetButton(Icons.Rounded.QrCodeScanner, "QR kod okut", "Sunucu kurulumunda çıkan kodu tara", Mint, Modifier.enter(0)) {
                     scan.launch(ScanOptions().setPrompt("Sunucu QR kodunu okut").setBeepEnabled(false).setOrientationLocked(false))
                 }
-                SheetButton(Icons.Rounded.ContentPaste, "Panodan yapıştır", "vless:// trojan:// wireguard:// ya da abonelik linki", Cyan, Modifier.enter(1)) {
+                SheetButton(Icons.Rounded.Public, "WireGuard dosyası (.conf)", "Birden fazla ülke dosyasını aynı anda seç", Pink, Modifier.enter(1)) {
+                    files.launch(arrayOf("*/*"))
+                }
+                SheetButton(Icons.Rounded.ContentPaste, "Panodan yapıştır", "vless:// trojan:// wireguard:// ya da abonelik linki", Cyan, Modifier.enter(2)) {
                     addInput(clipboard.getText()?.text)
                 }
-                SheetButton(Icons.Rounded.Dns, "Kendi sunucunu kur", "Adım adım rehber", Violet, Modifier.enter(2)) {
+                SheetButton(Icons.Rounded.Dns, "Kendi sunucunu kur", "Adım adım rehber", Violet, Modifier.enter(3)) {
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://turkishairforce.github.io/samet-vpn/")))
                 }
                 if (busy) CircularProgressIndicator(color = Mint, modifier = Modifier.align(Alignment.CenterHorizontally))

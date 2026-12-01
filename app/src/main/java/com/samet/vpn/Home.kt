@@ -179,17 +179,103 @@ fun HomeScreen(openLocations: () -> Unit) {
             rel?.let { UpdateCard(it) }
         }
 
-        Spacer(Modifier.weight(1f))
-        Orb(status) { toggle() }
-        Spacer(Modifier.height(4.dp))
-        StatusText(status)
-        Spacer(Modifier.weight(1f))
-
         val cc = exit?.cc ?: sel?.let { countries[it.id] }
+        Globe(status, cc, Modifier.fillMaxWidth().weight(1f)) { toggle() }
+        StatusText(status)
+        Spacer(Modifier.height(14.dp))
         LocationCard(sel, cc, exit, status, openLocations)
         Spacer(Modifier.height(12.dp))
-        SpeedCard(status)
-        Spacer(Modifier.height(104.dp))
+        AnimatedVisibility(status is VStatus.On, enter = expandVertically(spring(dampingRatio = 0.7f)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column { SpeedRow(); Spacer(Modifier.height(12.dp)) }
+        }
+        ConnectPill(status) { toggle() }
+        Spacer(Modifier.height(100.dp))
+    }
+}
+
+@Composable
+fun ConnectPill(status: VStatus, onClick: () -> Unit) {
+    val (ta, tb) = statusColors(status)
+    val c1 by animateColorAsState(ta, tween(600), label = "p1")
+    val c2 by animateColorAsState(tb, tween(600), label = "p2")
+    val on = status is VStatus.On
+    val connecting = status == VStatus.Connecting
+    val inf = rememberInfiniteTransition(label = "pill")
+    val shine by inf.animateFloat(-0.4f, 1.4f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "sh")
+    val stripes by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(700, easing = LinearEasing)), label = "st")
+    val fill by animateFloatAsState(if (on) 0f else 1f, tween(600), label = "fill")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val sc by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.4f, stiffness = 400f), label = "sc")
+    val label = when (status) {
+        is VStatus.On -> "BAĞLANTIYI KES"
+        VStatus.Connecting -> "BAĞLANIYOR"
+        is VStatus.Error -> "TEKRAR DENE"
+        VStatus.Off -> "BAĞLAN"
+    }
+    Box(
+        Modifier.fillMaxWidth().height(62.dp).graphicsLayer { scaleX = sc; scaleY = sc }
+            .shadow((18 * fill).dp, RoundedCornerShape(31.dp), ambientColor = c1, spotColor = c1)
+            .clip(RoundedCornerShape(31.dp))
+            .background(Glass)
+            .border(1.5.dp, Brush.horizontalGradient(listOf(c1, c2)), RoundedCornerShape(31.dp))
+            .clickable(interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            if (fill > 0f) drawRect(Brush.horizontalGradient(listOf(c1, c2)), alpha = fill)
+            if (connecting) {
+                val w = 26.dp.toPx()
+                var x = -w * 2 + stripes * w * 2
+                while (x < size.width + w) {
+                    val p = Path().apply { moveTo(x, size.height); lineTo(x + w, 0f); lineTo(x + w * 1.6f, 0f); lineTo(x + w * 0.6f, size.height); close() }
+                    drawPath(p, Color.White.copy(alpha = 0.16f))
+                    x += w * 2
+                }
+            }
+            val sx = shine * size.width
+            drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.35f), Color.Transparent),
+                start = Offset(sx - 80f, 0f), end = Offset(sx + 80f, size.height)))
+        }
+        AnimatedContent(
+            targetState = label,
+            transitionSpec = { (slideInVertically(spring(dampingRatio = 0.6f)) { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+            label = "pl",
+        ) { t ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (on) Icons.Rounded.PowerSettingsNew else Icons.Rounded.Shield, null,
+                    tint = if (on) c1 else Bg, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(t, color = if (on) c1 else Bg, fontWeight = FontWeight.Black, fontSize = 16.sp, letterSpacing = 2.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun SpeedRow() {
+    val down by VpnState.down.collectAsState()
+    val up by VpnState.up.collectAsState()
+    val hd by VpnState.histDown.collectAsState()
+    val ad by animateFloatAsState(down.toFloat(), tween(900, easing = FastOutSlowInEasing), label = "ad")
+    val au by animateFloatAsState(up.toFloat(), tween(900, easing = FastOutSlowInEasing), label = "au")
+    Row(Modifier.fillMaxWidth().glass(22.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.ArrowDownward, null, tint = Mint, modifier = Modifier.size(16.dp))
+        Text(" ${fmtSpeed(ad.toLong())}", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Spacer(Modifier.width(14.dp))
+        Icon(Icons.Rounded.ArrowUpward, null, tint = Violet, modifier = Modifier.size(16.dp))
+        Text(" ${fmtSpeed(au.toLong())}", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Spacer(Modifier.width(12.dp))
+        Canvas(Modifier.weight(1f).height(26.dp)) {
+            val max = hd.maxOrNull()?.coerceAtLeast(1024L)?.toFloat() ?: 1024f
+            val step = size.width / (hd.size - 1)
+            val p = Path()
+            hd.forEachIndexed { i, v ->
+                val x = i * step; val y = size.height - (v / max) * size.height
+                if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+            }
+            drawPath(p, Mint, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        }
     }
 }
 

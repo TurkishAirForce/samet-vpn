@@ -177,9 +177,56 @@ object Repo {
         Profile(UUID.randomUUID().toString(), XrayConfig.parse(it)!!.name, it, sub)
     }
 
+    /** Guesses a country code from names like "NL-FREE#12", "DE#5", "us-ny-01". */
+    fun guessCc(name: String): String? {
+        val m = Regex("^([A-Za-z]{2})(?:[-#_ .]|$)").find(name.trim()) ?: return null
+        val cc = m.groupValues[1].uppercase()
+        return cc.takeIf { java.util.Locale.getISOCountries().contains(it) }
+    }
+
+    /** Converts a WireGuard .conf text into a wireguard:// link. */
+    fun confToLink(text: String, name: String): String? {
+        var priv: String? = null; var addr: String? = null; var pub: String? = null; var psk: String? = null; var ep: String? = null; var mtu: String? = null
+        text.lines().forEach { raw ->
+            val l = raw.substringBefore('#').trim()
+            val i = l.indexOf('=')
+            if (i <= 0) return@forEach
+            val k = l.substring(0, i).trim().lowercase(); val v = l.substring(i + 1).trim()
+            when (k) {
+                "privatekey" -> priv = v
+                "address" -> addr = v.replace(" ", "")
+                "publickey" -> pub = v
+                "presharedkey" -> psk = v
+                "endpoint" -> ep = v
+                "mtu" -> mtu = v
+            }
+        }
+        val e = ep ?: return null
+        if (priv == null || pub == null) return null
+        val host = e.substringBeforeLast(':'); val port = e.substringAfterLast(':').toIntOrNull() ?: 51820
+        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        val sb = StringBuilder("wireguard://${enc(priv!!)}@$host:$port?publickey=${enc(pub!!)}")
+        addr?.let { sb.append("&address=${enc(it)}") }
+        psk?.let { sb.append("&presharedkey=${enc(it)}") }
+        sb.append("&mtu=${mtu ?: "1280"}")
+        sb.append("#${enc(name)}")
+        return sb.toString()
+    }
+
+    /** Adds a WireGuard .conf file. Returns 1 on success, 0 if unreadable. */
+    fun addConf(text: String, fileName: String): Int {
+        val name = fileName.substringBeforeLast(".conf").ifBlank { "WireGuard" }
+        val link = confToLink(text, name) ?: return 0
+        val p = Profile(UUID.randomUUID().toString(), name, link)
+        Prefs.setProfiles(Prefs.profiles.value + p)
+        guessCc(name)?.let { Prefs.setCountry(p.id, it) }
+        return 1
+    }
+
     /** Adds a link, several links, or a subscription URL. Returns how many servers were added. */
     fun add(input: String): Int {
         val t = input.trim()
+        if (t.contains("[Interface]", ignoreCase = true)) return addConf(t, "WireGuard")
         if (t.startsWith("http://") || t.startsWith("https://")) {
             val links = extractLinks(httpGet(t))
             if (links.isEmpty()) return 0
@@ -191,6 +238,7 @@ object Repo {
         if (links.isEmpty()) return 0
         val added = toProfiles(links, null)
         Prefs.setProfiles(Prefs.profiles.value + added)
+        added.forEach { p -> guessCc(p.name)?.let { Prefs.setCountry(p.id, it) } }
         if (Prefs.profiles.value.size == added.size) Prefs.select(added.first().id)
         return links.size
     }
