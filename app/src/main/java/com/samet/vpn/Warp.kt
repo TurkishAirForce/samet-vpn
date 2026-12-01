@@ -121,15 +121,15 @@ object Warp {
         val sb = StringBuilder("wireguard://${enc(priv)}@$ip:2408?publickey=${enc(peer.getString("public_key"))}")
             .append("&address=${enc(addresses)}&mtu=1280")
         if (reserved.isNotBlank()) sb.append("&reserved=${enc(reserved)}")
-        sb.append("#${enc("Ücretsiz · WARP")}")
+        sb.append("#${enc(AUTO_NAME)}")
         return sb.toString()
     }
 
-    /** Registers and adds the free profile, selecting it. */
+    /** Registers and adds the automatic profile, selecting it. */
     fun addProfile(): Profile {
         val link = register()
-        val p = Profile(java.util.UUID.randomUUID().toString(), "Ücretsiz · WARP", link)
-        Prefs.setProfiles(Prefs.profiles.value.filter { !it.link.startsWith("wireguard://") || it.name != p.name } + p)
+        val p = Profile(java.util.UUID.randomUUID().toString(), AUTO_NAME, link)
+        Prefs.setProfiles(listOf(p) + Prefs.profiles.value.filter { !it.isAuto() })
         Prefs.select(p.id)
         return p
     }

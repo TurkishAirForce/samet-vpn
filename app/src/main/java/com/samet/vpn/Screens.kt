@@ -2,16 +2,33 @@ package com.samet.vpn
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,20 +38,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -65,9 +86,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -83,133 +106,117 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Slides and fades an item in, staggered by its index. */
 @Composable
-fun TopBar(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Geri", tint = TextMain) }
-        Text(title, color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+fun Modifier.enter(index: Int): Modifier {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { delay(40L * index.coerceAtMost(12)); a.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 260f)) }
+    return this.graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 70f; scaleX = 0.92f + 0.08f * a.value; scaleY = scaleX }
+}
+
+@Composable
+fun Header(title: String, sub: String? = null, onBack: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Geri", tint = TextMain) }
+        }
+        Column {
+            Text(title, color = TextMain, fontSize = 28.sp, fontWeight = FontWeight.Black)
+            if (sub != null) Text(sub, color = Muted, fontSize = 13.sp)
+        }
     }
 }
 
 @Composable
-fun ServersScreen(onBack: () -> Unit) {
+fun SectionLabel(text: String) {
+    Text(text.uppercase(), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
+        modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 6.dp))
+}
+
+@Composable
+fun LocationsScreen(onPicked: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
     val profiles by Prefs.profiles.collectAsState()
     val selId by Prefs.selectedId.collectAsState()
+    val countries by Prefs.countries.collectAsState()
     val pings = remember { mutableStateMapOf<String, Long>() }
     var busy by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Profile?>(null) }
-
-    fun addInput(text: String?) {
-        if (text.isNullOrBlank()) { Toast.makeText(ctx, "Pano boş", Toast.LENGTH_SHORT).show(); return }
-        busy = true
-        scope.launch {
-            val n = withContext(Dispatchers.IO) { try { Repo.add(text) } catch (e: Exception) { -1 } }
-            busy = false
-            Toast.makeText(
-                ctx, when { n > 0 -> "$n sunucu eklendi"; n == 0 -> "Geçerli bağlantı bulunamadı"; else -> "Abonelik indirilemedi" },
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
-    }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { addInput(it) } }
-
-    fun addWarp() {
-        busy = true
-        scope.launch {
-            val err = withContext(Dispatchers.IO) {
-                try { Warp.addProfile(); null } catch (e: Exception) { e.message ?: "Bağlantı hatası" }
-            }
-            busy = false
-            Toast.makeText(ctx, err ?: "Ücretsiz sunucu eklendi", Toast.LENGTH_SHORT).show()
-        }
-    }
+    val auto = profiles.firstOrNull { it.isAuto() }
+    val mine = profiles.filter { !it.isAuto() }
+    val curId = selId ?: profiles.firstOrNull()?.id
 
     fun choose(p: Profile) {
-        if (p.id == selId) return
-        Prefs.select(p.id)
-        val s = VpnState.status.value
-        if (s is VStatus.On) {
-            SametVpnService.stop(ctx)
-            scope.launch { delay(800); SametVpnService.start(ctx) }
+        if (p.id != curId) {
+            Prefs.select(p.id)
+            if (VpnState.status.value is VStatus.On) {
+                SametVpnService.stop(ctx)
+                scope.launch { delay(800); SametVpnService.start(ctx) }
+            }
+        }
+        onPicked()
+    }
+
+    fun chooseAuto() {
+        if (auto != null) { choose(auto); return }
+        busy = true
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { try { Warp.addProfile() } catch (e: Exception) { null } }
+            busy = false
+            if (r == null) Toast.makeText(ctx, "Otomatik konum alınamadı, tekrar dene", Toast.LENGTH_SHORT).show() else choose(r)
         }
     }
 
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp)) {
-        TopBar("Sunucular", onBack)
+    fun ping(p: Profile) {
+        pings[p.id] = -3L
+        scope.launch { pings[p.id] = withContext(Dispatchers.IO) { Core.ping(p) } }
+    }
+
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.weight(1f),
+            Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp),
+            contentPadding = PaddingValues(bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 8.dp),
         ) {
-            if (profiles.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.Lock, null, tint = Muted, modifier = Modifier.size(48.dp))
-                    Spacer(Modifier.height(12.dp))
-                    Text("Henüz sunucu yok", color = TextMain, fontWeight = FontWeight.SemiBold)
-                    Text("Ücretsiz modu ekle ya da kendi sunucunun QR kodunu okut.", color = Muted, fontSize = 14.sp)
+            item { Header("Konumlar", "Nereden bağlanacağını seç") }
+            item { SectionLabel("Hızlı") }
+            item {
+                LocationRow(
+                    flag = "⚡", title = AUTO_NAME, sub = "Cloudflare ağı · en hızlı rota",
+                    selected = auto != null && auto.id == curId, ping = auto?.let { pings[it.id] },
+                    onPing = auto?.let { { ping(it) } }, onDelete = null, modifier = Modifier.enter(0),
+                ) { chooseAuto() }
+            }
+            item { SectionLabel("Sunucularım") }
+            if (mine.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().enter(1).glass(24.dp).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("🌍", fontSize = 40.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Başka bir ülkeden çıkmak için", color = TextMain, fontWeight = FontWeight.Bold)
+                    Text("o ülkedeki kendi sunucunu ekle. Sağ alttaki + ile QR okut ya da bağlantı yapıştır.",
+                        color = Muted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
-            if (profiles.none { it.link.startsWith("wireguard://") && it.name.contains("WARP") }) item {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Green.copy(alpha = 0.22f), Card)))
-                        .clickable(enabled = !busy) { addWarp() }.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(Green.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Bolt, null, tint = Green)
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Ücretsiz bağlan", color = TextMain, fontWeight = FontWeight.SemiBold)
-                        Text("Sunucu gerekmez · Cloudflare WARP ağı", color = Muted, fontSize = 13.sp)
-                    }
-                    Text("Ekle", color = Green, fontWeight = FontWeight.Bold)
-                }
-            }
-            items(profiles, key = { it.id }) { p ->
-                val selected = p.id == (selId ?: profiles.firstOrNull()?.id)
-                val border by animateColorAsState(if (selected) Green else Color.Transparent, tween(350), label = "b")
-                val link = remember(p.link) { XrayConfig.parse(p.link) }
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card)
-                        .border(1.5.dp, border, RoundedCornerShape(20.dp))
-                        .clickable { choose(p) }.padding(14.dp).animateContentSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(12.dp).clip(CircleShape).background(if (selected) Green else Card2)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(p.name, color = TextMain, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            (link?.label ?: "") + if (p.sub != null) " · abonelik" else "",
-                            color = Muted, fontSize = 12.sp, maxLines = 1,
-                        )
-                    }
-                    PingChip(pings[p.id] ?: -2L) {
-                        pings[p.id] = -3L
-                        scope.launch { pings[p.id] = withContext(Dispatchers.IO) { Core.ping(p) } }
-                    }
-                    IconButton(onClick = { toDelete = p }) { Icon(Icons.Rounded.Delete, "Sil", tint = Muted) }
-                }
+            itemsIndexed(mine, key = { _, p -> p.id }) { i, p ->
+                val cc = countries[p.id]
+                LocationRow(
+                    flag = flagOf(cc), title = p.name,
+                    sub = listOfNotNull(countryName(cc).ifBlank { null }, XrayConfig.parse(p.link)?.label).joinToString(" · "),
+                    selected = p.id == curId, ping = pings[p.id], onPing = { ping(p) }, onDelete = { toDelete = p },
+                    modifier = Modifier.enter(i + 2),
+                ) { choose(p) }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BigButton(Icons.Rounded.QrCodeScanner, "QR tara", Green, Modifier.weight(1f)) {
-                scan.launch(ScanOptions().setPrompt("Sunucu QR kodunu okut").setBeepEnabled(false).setOrientationLocked(false))
-            }
-            BigButton(Icons.Rounded.ContentPaste, "Yapıştır", Blue, Modifier.weight(1f)) {
-                addInput(clipboard.getText()?.text)
-            }
+
+        Fab(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = 100.dp)) { sheet = true }
+
+        if (busy) Box(Modifier.fillMaxSize().background(Bg.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Mint)
         }
-        if (busy) Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = Green)
-        }
+
+        AddSheet(sheet, onClose = { sheet = false })
     }
 
     toDelete?.let { p ->
@@ -225,31 +232,151 @@ fun ServersScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun BigButton(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+fun LocationRow(
+    flag: String, title: String, sub: String, selected: Boolean, ping: Long?,
+    onPing: (() -> Unit)?, onDelete: (() -> Unit)?, modifier: Modifier, onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val sc by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.5f), label = "rs")
+    val border by animateColorAsState(if (selected) Mint else GlassLine, tween(400), label = "rb")
+    val inf = rememberInfiniteTransition(label = "glow")
+    val glow by inf.animateFloat(0.15f, 0.35f, infiniteRepeatable(tween(1400), androidx.compose.animation.core.RepeatMode.Reverse), label = "g")
     Row(
-        modifier.clip(RoundedCornerShape(18.dp)).background(tint.copy(alpha = 0.16f)).clickable(onClick = onClick)
-            .padding(vertical = 16.dp),
-        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+        modifier.fillMaxWidth().graphicsLayer { scaleX = sc; scaleY = sc }
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (selected) Brush.horizontalGradient(listOf(Mint.copy(alpha = glow), Glass)) else Brush.horizontalGradient(listOf(Glass, Glass)))
+            .border(1.5.dp, border, RoundedCornerShape(24.dp))
+            .clickable(interaction, indication = null, onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = tint)
-        Spacer(Modifier.width(8.dp))
-        Text(label, color = tint, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
+            Text(flag, fontSize = 24.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextMain, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotBlank()) Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (onPing != null) PingChip(ping ?: -2L, onPing)
+        AnimatedVisibility(selected, enter = scaleIn(spring(dampingRatio = 0.4f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
+            Box(Modifier.size(26.dp).clip(CircleShape).background(Mint), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Check, null, tint = Bg, modifier = Modifier.size(18.dp))
+            }
+        }
+        if (onDelete != null && !selected) IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, "Sil", tint = Muted) }
     }
 }
 
 @Composable
-fun SettingRow(icon: ImageVector, title: String, sub: String, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null) {
+fun Fab(modifier: Modifier, onClick: () -> Unit) {
+    val inf = rememberInfiniteTransition(label = "fab")
+    val rot by inf.animateFloat(0f, 360f, infiniteRepeatable(tween(5000, easing = LinearEasing)), label = "fr")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val sc by animateFloatAsState(if (pressed) 0.85f else 1f, spring(dampingRatio = 0.4f), label = "fs")
+    Box(modifier.size(62.dp).graphicsLayer { scaleX = sc; scaleY = sc }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(62.dp).graphicsLayer { rotationZ = rot }.clip(CircleShape)
+            .background(Brush.sweepGradient(listOf(Mint, Cyan, Violet, Pink, Mint))))
+        Box(
+            Modifier.size(56.dp).clip(CircleShape).background(Bg)
+                .clickable(interaction, indication = null, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Add, "Ekle", tint = Mint, modifier = Modifier.size(30.dp)) }
+    }
+}
+
+@Composable
+fun AddSheet(open: Boolean, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var busy by remember { mutableStateOf(false) }
+
+    fun addInput(text: String?) {
+        if (text.isNullOrBlank()) { Toast.makeText(ctx, "Pano boş", Toast.LENGTH_SHORT).show(); return }
+        busy = true
+        scope.launch {
+            val n = withContext(Dispatchers.IO) { try { Repo.add(text) } catch (e: Exception) { -1 } }
+            busy = false
+            Toast.makeText(ctx, when { n > 0 -> "$n sunucu eklendi"; n == 0 -> "Geçerli bağlantı bulunamadı"; else -> "Abonelik indirilemedi" }, Toast.LENGTH_SHORT).show()
+            if (n > 0) onClose()
+        }
+    }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { addInput(it) } }
+
+    AnimatedVisibility(open, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClose))
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            open,
+            enter = slideInVertically(spring(dampingRatio = 0.75f, stiffness = 300f)) { it } + fadeIn(),
+            exit = slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                    .background(Brush.verticalGradient(listOf(Card2, Bg)))
+                    .border(1.dp, GlassLine, RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                    .navigationBarsPadding().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).clip(RoundedCornerShape(50)).background(Muted.copy(alpha = 0.5f)))
+                Text("Sunucu ekle", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                SheetButton(Icons.Rounded.QrCodeScanner, "QR kod okut", "Sunucu kurulumunda çıkan kodu tara", Mint, Modifier.enter(0)) {
+                    scan.launch(ScanOptions().setPrompt("Sunucu QR kodunu okut").setBeepEnabled(false).setOrientationLocked(false))
+                }
+                SheetButton(Icons.Rounded.ContentPaste, "Panodan yapıştır", "vless:// trojan:// wireguard:// ya da abonelik linki", Cyan, Modifier.enter(1)) {
+                    addInput(clipboard.getText()?.text)
+                }
+                SheetButton(Icons.Rounded.Dns, "Kendi sunucunu kur", "Adım adım rehber", Violet, Modifier.enter(2)) {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://turkishairforce.github.io/samet-vpn/")))
+                }
+                if (busy) CircularProgressIndicator(color = Mint, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Spacer(Modifier.height(80.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun SheetButton(icon: ImageVector, title: String, sub: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val sc by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.5f), label = "sb")
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card)
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(16.dp),
+        modifier.fillMaxWidth().graphicsLayer { scaleX = sc; scaleY = sc }.glass(22.dp)
+            .clickable(interaction, indication = null, onClick = onClick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(38.dp).clip(CircleShape).background(Card2), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Green, modifier = Modifier.size(20.dp))
+        Box(Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(title, color = TextMain, fontWeight = FontWeight.Bold)
+            Text(sub, color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+fun SettingRow(icon: ImageVector, title: String, sub: String, modifier: Modifier = Modifier, tint: Color = Mint, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val sc by animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.5f), label = "sr")
+    Row(
+        modifier.fillMaxWidth().graphicsLayer { scaleX = sc; scaleY = sc }.glass(22.dp)
+            .let { if (onClick != null) it.clickable(interaction, indication = null, onClick = onClick) else it }.padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = TextMain, fontWeight = FontWeight.SemiBold)
+            Text(title, color = TextMain, fontWeight = FontWeight.Bold)
             Text(sub, color = Muted, fontSize = 13.sp)
         }
         trailing?.invoke()
@@ -257,7 +384,7 @@ fun SettingRow(icon: ImageVector, title: String, sub: String, onClick: (() -> Un
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onApps: () -> Unit) {
+fun SettingsScreen(onApps: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var auto by remember { mutableStateOf(Prefs.autoConnect) }
@@ -267,37 +394,52 @@ fun SettingsScreen(onBack: () -> Unit, onApps: () -> Unit) {
     var core by remember { mutableStateOf("…") }
     LaunchedEffect(Unit) { core = withContext(Dispatchers.IO) { Core.version() } }
 
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TopBar("Ayarlar", onBack)
-        SettingRow(Icons.Rounded.PowerSettingsNew, "Otomatik bağlan", "Telefon açılınca VPN kendiliğinden bağlansın", onClick = {
-            auto = !auto; Prefs.autoConnect = auto
-        }) {
-            Switch(checked = auto, onCheckedChange = { auto = it; Prefs.autoConnect = it },
-                colors = SwitchDefaults.colors(checkedTrackColor = Green, checkedThumbColor = Bg))
-        }
-        SettingRow(Icons.Rounded.Lock, "Kill switch", "VPN koparsa interneti keser. Açılan ekranda SametVPN → 'Her zaman açık' ve 'VPN olmadan bağlantıları engelle' seçeneklerini aç.", onClick = {
-            try { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { }
-        })
-        SettingRow(Icons.Rounded.Apps, "Uygulamaları hariç tut", if (excluded.isEmpty()) "Tüm uygulamalar VPN'den geçiyor" else "${excluded.size} uygulama VPN dışında", onClick = onApps)
-        SettingRow(Icons.Rounded.SystemUpdate, "Güncellemeleri denetle", updText, onClick = {
-            val r = rel
-            if (r != null) {
-                updText = "İndiriliyor…"
-                scope.launch {
-                    try {
-                        val f = withContext(Dispatchers.IO) { Updater.download(ctx, r) { p -> updText = "İndiriliyor… %${(p * 100).toInt()}" } }
-                        updText = if (Updater.install(ctx, f)) "Kurulum açıldı" else "İzin verip tekrar dokun"
-                    } catch (e: Exception) { updText = "İndirme başarısız" }
-                }
-            } else {
-                updText = "Denetleniyor…"
-                scope.launch {
-                    rel = withContext(Dispatchers.IO) { try { Updater.check() } catch (e: Exception) { null } }
-                    updText = rel?.let { "Yeni sürüm ${it.version} — indirmek için dokun" } ?: "En güncel sürümdesin (${BuildConfig.VERSION_NAME})"
-                }
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { Header("Ayarlar", "SametVPN'i kendine göre ayarla") }
+        item { SectionLabel("Bağlantı") }
+        item {
+            SettingRow(Icons.Rounded.PowerSettingsNew, "Otomatik bağlan", "Telefon açılınca kendiliğinden bağlansın", Modifier.enter(0), onClick = {
+                auto = !auto; Prefs.autoConnect = auto
+            }) {
+                Switch(checked = auto, onCheckedChange = { auto = it; Prefs.autoConnect = it },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Mint, checkedThumbColor = Bg, uncheckedTrackColor = Card2))
             }
-        })
-        SettingRow(Icons.Rounded.Info, "Hakkında", "SametVPN ${BuildConfig.VERSION_NAME} · Xray $core")
+        }
+        item {
+            SettingRow(Icons.Rounded.Lock, "Kill switch", "VPN koparsa interneti keser. Açılan ekranda SametVPN → 'Her zaman açık' ve 'VPN olmadan bağlantıları engelle'.",
+                Modifier.enter(1), tint = Pink, onClick = { try { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { } })
+        }
+        item {
+            SettingRow(Icons.Rounded.Apps, "Uygulamaları hariç tut",
+                if (excluded.isEmpty()) "Tüm uygulamalar VPN'den geçiyor" else "${excluded.size} uygulama VPN dışında",
+                Modifier.enter(2), tint = Cyan, onClick = onApps)
+        }
+        item { SectionLabel("Uygulama") }
+        item {
+            SettingRow(Icons.Rounded.SystemUpdate, "Güncellemeleri denetle", updText, Modifier.enter(3), tint = Violet, onClick = {
+                val r = rel
+                if (r != null) {
+                    updText = "İndiriliyor…"
+                    scope.launch {
+                        try {
+                            val f = withContext(Dispatchers.IO) { Updater.download(ctx, r) { p -> updText = "İndiriliyor… %${(p * 100).toInt()}" } }
+                            updText = if (Updater.install(ctx, f)) "Kurulum açıldı" else "İzin verip tekrar dokun"
+                        } catch (e: Exception) { updText = "İndirme başarısız" }
+                    }
+                } else {
+                    updText = "Denetleniyor…"
+                    scope.launch {
+                        rel = withContext(Dispatchers.IO) { try { Updater.check() } catch (e: Exception) { null } }
+                        updText = rel?.let { "Yeni sürüm ${it.version} — indirmek için dokun" } ?: "En güncel sürümdesin (${BuildConfig.VERSION_NAME})"
+                    }
+                }
+            })
+        }
+        item { SettingRow(Icons.Rounded.Info, "Hakkında", "SametVPN ${BuildConfig.VERSION_NAME} · Xray $core", Modifier.enter(4), tint = Amber) }
     }
 }
 
@@ -321,38 +463,35 @@ fun AppsScreen(onBack: () -> Unit) {
                 .sortedBy { it.label.lowercase() }
         }
     }
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp)) {
-        TopBar("Uygulamaları hariç tut", onBack)
-        Text("İşaretlediğin uygulamalar VPN'i kullanmaz. Değişiklik bir sonraki bağlantıda geçerli olur.", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
+        Header("Uygulamalar", "İşaretlenenler VPN'i kullanmaz", onBack)
         OutlinedTextField(
             value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Ara") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Green, unfocusedBorderColor = Card2),
+            shape = RoundedCornerShape(18.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Mint, unfocusedBorderColor = GlassLine),
         )
         val list = apps
         if (list == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Green) }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Mint) }
         } else {
-            val shown = list.filter { query.isBlank() || it.label.contains(query, true) }
-                .sortedByDescending { it.pkg in excluded }
+            val shown = list.filter { query.isBlank() || it.label.contains(query, true) }.sortedByDescending { it.pkg in excluded }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(shown, key = { it.pkg }) { a ->
+                itemsIndexed(shown, key = { _, a -> a.pkg }) { idx, a ->
                     val checked = a.pkg in excluded
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
+                        Modifier.fillMaxWidth().enter(idx).clip(RoundedCornerShape(16.dp)).clickable {
                             Prefs.setExcluded(if (checked) excluded - a.pkg else excluded + a.pkg)
                         }.padding(vertical = 8.dp, horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Image(a.icon, null, Modifier.size(36.dp))
+                        Image(a.icon, null, Modifier.size(38.dp))
                         Spacer(Modifier.width(12.dp))
                         Text(a.label, color = TextMain, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Checkbox(
                             checked = checked,
                             onCheckedChange = { Prefs.setExcluded(if (it) excluded + a.pkg else excluded - a.pkg) },
-                            colors = CheckboxDefaults.colors(checkedColor = Green, checkmarkColor = Bg),
+                            colors = CheckboxDefaults.colors(checkedColor = Mint, checkmarkColor = Bg),
                         )
                     }
                 }

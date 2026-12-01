@@ -20,29 +20,69 @@ sealed interface VStatus {
     data class Error(val msg: String) : VStatus
 }
 
+data class ExitInfo(val ip: String, val cc: String)
+
 object VpnState {
     val status = MutableStateFlow<VStatus>(VStatus.Off)
     val down = MutableStateFlow(0L)
     val up = MutableStateFlow(0L)
     val totalDown = MutableStateFlow(0L)
     val totalUp = MutableStateFlow(0L)
+    val histDown = MutableStateFlow(List(40) { 0L })
+    val histUp = MutableStateFlow(List(40) { 0L })
+    val exit = MutableStateFlow<ExitInfo?>(null)
+
+    fun push(u: Long, d: Long) {
+        up.value = u; down.value = d
+        totalUp.value += u; totalDown.value += d
+        histUp.value = (histUp.value + u).takeLast(40)
+        histDown.value = (histDown.value + d).takeLast(40)
+    }
 
     fun reset() {
         down.value = 0; up.value = 0; totalDown.value = 0; totalUp.value = 0
+        histDown.value = List(40) { 0L }; histUp.value = List(40) { 0L }
+        exit.value = null
     }
 }
+
+fun flagOf(cc: String?): String {
+    if (cc == null || cc.length != 2 || !cc.all { it.isLetter() }) return "🌐"
+    val sb = StringBuilder()
+    cc.uppercase().forEach { sb.appendCodePoint(0x1F1E6 + (it - 'A')) }
+    return sb.toString()
+}
+
+fun countryName(cc: String?): String =
+    if (cc.isNullOrBlank()) "" else java.util.Locale("", cc).getDisplayCountry(java.util.Locale("tr", "TR"))
+
+const val AUTO_NAME = "Otomatik · En yakın"
+fun Profile.isAuto() = link.startsWith("wireguard://") && (name == AUTO_NAME || name.contains("WARP"))
 
 object Prefs {
     private lateinit var sp: SharedPreferences
     val profiles = MutableStateFlow<List<Profile>>(emptyList())
     val selectedId = MutableStateFlow<String?>(null)
     val excluded = MutableStateFlow<Set<String>>(emptySet())
+    val countries = MutableStateFlow<Map<String, String>>(emptyMap())
 
     fun init(c: Context) {
         sp = c.getSharedPreferences("samet", Context.MODE_PRIVATE)
         profiles.value = readProfiles()
         selectedId.value = sp.getString("sel", null)
         excluded.value = sp.getStringSet("excluded", emptySet())!!.toSet()
+        countries.value = try {
+            val o = JSONObject(sp.getString("countries", "{}")!!)
+            o.keys().asSequence().associateWith { o.getString(it) }
+        } catch (e: Exception) { emptyMap() }
+        if (profiles.value.any { it.isAuto() && it.name != AUTO_NAME }) {
+            setProfiles(profiles.value.map { if (it.isAuto()) it.copy(name = AUTO_NAME) else it })
+        }
+    }
+
+    fun setCountry(id: String, cc: String) {
+        countries.value = countries.value + (id to cc)
+        sp.edit().putString("countries", JSONObject(countries.value).toString()).apply()
     }
 
     private fun readProfiles(): List<Profile> = try {

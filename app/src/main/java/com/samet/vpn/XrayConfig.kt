@@ -15,7 +15,7 @@ data class Link(
 ) {
     val label: String
         get() {
-            if (proto == "wireguard") return if (name.contains("WARP")) "WireGuard · Cloudflare WARP" else "WireGuard"
+            if (proto == "wireguard") return if (name == AUTO_NAME || name.contains("WARP")) "Cloudflare ağı · WireGuard" else "WireGuard"
             val sec = q["security"] ?: if (proto == "trojan") "tls" else "none"
             val net = q["type"] ?: "tcp"
             return "${proto.uppercase()} · ${sec.replaceFirstChar { it.uppercase() }} · $net"
@@ -122,7 +122,7 @@ object XrayConfig {
         return o
     }
 
-    fun build(l: Link, withTun: Boolean, mtu: Int): String {
+    fun build(l: Link, withTun: Boolean, mtu: Int, tracePort: Int = 0): String {
         val sniff = JSONObject().put("enabled", true).put("routeOnly", true)
             .put("destOverride", JSONArray(listOf("http", "tls", "quic")))
         val inbounds = JSONArray()
@@ -130,6 +130,12 @@ object XrayConfig {
             inbounds.put(JSONObject().put("tag", "tun").put("protocol", "tun")
                 .put("settings", JSONObject().put("name", "xray0").put("MTU", mtu).put("userLevel", 8))
                 .put("sniffing", sniff))
+        }
+        if (tracePort > 0) {
+            // Fixed forward to 1.1.1.1:443 only, used to learn the exit IP and country.
+            inbounds.put(JSONObject().put("tag", "trace").put("protocol", "dokodemo-door")
+                .put("listen", "127.0.0.1").put("port", tracePort)
+                .put("settings", JSONObject().put("address", "1.1.1.1").put("port", 443).put("network", "tcp")))
         }
         val outbounds = JSONArray()
             .put(outbound(l))

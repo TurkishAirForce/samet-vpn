@@ -79,11 +79,22 @@ class SametVpnService : VpnService() {
             )
             val fd = b.establish() ?: return fail("VPN izni verilmedi")
             tun = fd
-            Core.controller.startLoop(XrayConfig.build(link, true, MTU), fd.fd)
+            val tracePort = try { java.net.ServerSocket(0).use { it.localPort } } catch (e: Exception) { 0 }
+            Core.controller.startLoop(XrayConfig.build(link, true, MTU, tracePort), fd.fd)
             if (!Core.running) throw IllegalStateException("Çekirdek başlamadı")
             VpnState.reset()
             VpnState.status.value = VStatus.On(System.currentTimeMillis())
             startStats(p.name)
+            if (tracePort > 0) thread(isDaemon = true, name = "trace") {
+                for (i in 0 until 4) {
+                    try { Thread.sleep(if (i == 0) 800L else 2500L) } catch (e: InterruptedException) { return@thread }
+                    if (!Core.running) return@thread
+                    val info = Trace.fetch(tracePort) ?: continue
+                    VpnState.exit.value = info
+                    Prefs.setCountry(p.id, info.cc)
+                    return@thread
+                }
+            }
         } catch (e: Exception) {
             closeTun()
             fail(e.message?.take(160) ?: "Bağlantı hatası")
@@ -107,8 +118,7 @@ class SametVpnService : VpnService() {
                         }
                     }
                 } catch (_: Exception) { }
-                VpnState.up.value = up; VpnState.down.value = down
-                VpnState.totalUp.value += up; VpnState.totalDown.value += down
+                VpnState.push(up, down)
                 if (tick++ % 2 == 0) {
                     try {
                         nm.notify(NID, Notifs.vpn(this, name, "↓ ${fmtSpeed(down)}   ↑ ${fmtSpeed(up)}"))
@@ -148,6 +158,31 @@ class SametVpnService : VpnService() {
         exec.shutdown()
         super.onDestroy()
     }
+}
+
+/** Asks Cloudflare (through the tunnel) which IP and country we exit from. */
+object Trace {
+    private const val HOST = "one.one.one.one"
+
+    fun fetch(port: Int): ExitInfo? = try {
+        val raw = java.net.Socket()
+        raw.connect(java.net.InetSocketAddress("127.0.0.1", port), 5000)
+        raw.soTimeout = 8000
+        val ssl = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
+            .createSocket(raw, HOST, 443, true) as javax.net.ssl.SSLSocket
+        ssl.use { s ->
+            s.startHandshake()
+            if (!javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier().verify(HOST, s.session)) {
+                throw IllegalStateException("bad cert")
+            }
+            s.outputStream.write("GET /cdn-cgi/trace HTTP/1.1\r\nHost: $HOST\r\nUser-Agent: SametVPN\r\nConnection: close\r\n\r\n".toByteArray())
+            s.outputStream.flush()
+            val text = s.inputStream.bufferedReader().readText()
+            val kv = text.lines().mapNotNull { l -> l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it) to l.substring(it + 1).trim() } }.toMap()
+            val ip = kv["ip"]; val cc = kv["loc"]
+            if (ip != null && cc != null) ExitInfo(ip, cc) else null
+        }
+    } catch (e: Exception) { null }
 }
 
 fun fmtSpeed(b: Long): String = when {
